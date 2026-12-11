@@ -5,7 +5,6 @@ import {
   Trash2,
   Send,
   Search,
-  ChevronDown,
   ChevronRight,
   ChevronsUpDown,
   RefreshCw,
@@ -291,6 +290,7 @@ export const SettingsPage: React.FC = () => {
                 {groupedUsers.length > 0 && (
                   <button
                     type="button"
+                    aria-expanded={allExpanded}
                     onClick={toggleAllGroups}
                     className="btn-ghost text-xs py-1.5"
                   >
@@ -321,119 +321,146 @@ export const SettingsPage: React.FC = () => {
               </div>
             </div>
             <div className="data-table-wrap">
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th scope="col">姓名 / 用户名</th>
-                    <th scope="col">角色</th>
-                    <th scope="col">提成比例</th>
-                    <th scope="col">状态</th>
-                    <th scope="col" style={{ textAlign: 'right' }}>操作</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {groupedUsers.length === 0 ? (
-                    <tr>
-                      <td colSpan={5} className="py-10 text-center text-xs" style={{ color: 'var(--c-text-3)' }}>
-                        未找到匹配的员工或小组
-                      </td>
-                    </tr>
-                  ) : (
-                    groupedUsers.map((g) => {
+              <div className="min-w-[680px]">
+                {/* Fixed-column header: never shifts horizontally when any group opens or closes */}
+                <div
+                  className="staff-grid px-2.5 py-[11px] text-[11px] font-medium tracking-[0.03em] border-b"
+                  style={{
+                    background: 'var(--c-surface)',
+                    color: 'var(--c-text-3)',
+                    borderColor: 'var(--c-hairline)',
+                  }}
+                >
+                  <div className="px-2">姓名 / 用户名</div>
+                  <div className="px-2">角色</div>
+                  <div className="px-2">提成比例</div>
+                  <div className="px-2">状态</div>
+                  <div className="px-2 text-right">操作</div>
+                </div>
+
+                {groupedUsers.length === 0 ? (
+                  <div className="py-10 text-center text-xs" style={{ color: 'var(--c-text-3)' }}>
+                    未找到匹配的员工或小组
+                  </div>
+                ) : (
+                  <div>
+                    {groupedUsers.map((g, groupIdx) => {
                       const isExpanded = Boolean(userSearch.trim()) || Boolean(expandedGroups[g.groupKey]);
                       return (
-                        <React.Fragment key={g.groupKey}>
-                          <tr>
-                            <td
-                              colSpan={5}
-                              onClick={() => toggleGroup(g.groupKey)}
-                              className="py-2.5 px-4 text-xs font-semibold cursor-pointer select-none"
-                              style={{ background: 'var(--c-elevated)', color: 'var(--c-text-2)' }}
-                            >
-                              <span className="inline-flex items-center gap-1.5">
-                                {isExpanded ? (
-                                  <ChevronDown size={14} strokeWidth={1.8} style={{ color: 'var(--c-text-3)' }} />
-                                ) : (
-                                  <ChevronRight size={14} strokeWidth={1.8} style={{ color: 'var(--c-text-3)' }} />
-                                )}
-                                <span>{g.groupName}</span>
-                                <span
-                                  className="num font-normal px-1.5 py-0.2 rounded-[5px] text-[11px]"
-                                  style={{ background: 'var(--c-surface)', color: 'var(--c-text-3)' }}
-                                >
-                                  {g.users.length} 人
-                                </span>
+                        <div
+                          key={g.groupKey}
+                          style={{
+                            borderTop: groupIdx === 0 ? 'none' : '1px solid var(--c-hairline)',
+                          }}
+                        >
+                          <button
+                            type="button"
+                            aria-expanded={isExpanded}
+                            onClick={() => toggleGroup(g.groupKey)}
+                            className="accordion-trigger"
+                          >
+                            <span className="inline-flex items-center gap-1.5">
+                              <ChevronRight size={14} strokeWidth={1.8} className="accordion-chevron" />
+                              <span>{g.groupName}</span>
+                              <span
+                                className="num font-normal px-1.5 py-0.5 rounded-[5px] text-[11px] leading-none"
+                                style={{ background: 'var(--c-surface)', color: 'var(--c-text-3)' }}
+                              >
+                                {g.users.length} 人
                               </span>
-                            </td>
-                          </tr>
-                          {isExpanded &&
-                            g.users.map((u: any) => {
-                              const isSales = (u.roles || []).includes('sales');
-                              const isLeader = (u.roles || []).includes('leader');
-                              const hasCommission = isSales || isLeader;
-                              const rawRate = isLeader ? Number(u.leader_commission_rate) : Number(u.member_commission_rate);
-                              const basisHint = isLeader && isSales ? '总/净利润' : isLeader ? '按净利润' : '按总利润';
-                              return (
-                                <tr key={u.id}>
-                                  <td>
-                                    <div className="font-medium">{u.real_name}</div>
-                                    <div className="text-[11px] mono" style={{ color: 'var(--c-text-3)' }}>{u.username}</div>
-                                  </td>
-                                  <td>{(u.roles || []).map((r: string) => ROLE_LABELS[r] || r).join(' · ')}</td>
-                                  <td>
-                                    {hasCommission ? (
-                                      <div className="inline-flex items-center gap-1.5">
-                                        <input
-                                          key={`${u.id}-${rawRate}`}
-                                          type="number"
-                                          step="0.01"
-                                          min="0"
-                                          defaultValue={Number((rawRate * 100).toFixed(2))}
-                                          onBlur={async (e) => {
-                                            const pct = Number(e.target.value);
-                                            if (!Number.isNaN(pct) && pct >= 0) {
-                                              await apiFetch(`/api/settings/users/${u.id}`, {
-                                                method: 'PUT',
-                                                body: JSON.stringify({ commission_rate: (pct / 100).toFixed(4) }),
-                                              });
-                                              setMsg(`已更新 ${u.real_name} 提成比例为 ${pct}%`);
-                                              await refreshAll();
-                                            }
-                                          }}
-                                          className="field-input w-20 num py-1 text-right"
-                                        />
-                                        <span className="text-xs" style={{ color: 'var(--c-text-3)' }}>%</span>
-                                        <span className="text-[11px]" style={{ color: 'var(--c-text-3)' }}>
-                                          （{basisHint}）
-                                        </span>
-                                      </div>
-                                    ) : (
-                                      <span className="text-xs" style={{ color: 'var(--c-text-3)' }}>—</span>
-                                    )}
-                                  </td>
-                                  <td>
-                                    <StatusPill label={u.status === 'active' ? '正常' : '已停用'} tone={u.status === 'active' ? 'pos' : 'neutral'} />
-                                  </td>
-                                  <td style={{ textAlign: 'right' }}>
-                                    <button
-                                      type="button"
-                                      onClick={() => openEditUser(u)}
-                                      className="inline-flex items-center gap-1 text-xs cursor-pointer px-2 py-1 rounded-[6px] hover-row"
-                                      style={{ color: 'var(--c-primary)' }}
+                            </span>
+                          </button>
+
+                          <div
+                            className="accordion-panel"
+                            data-open={isExpanded ? 'true' : 'false'}
+                            aria-hidden={!isExpanded}
+                          >
+                            <div className="accordion-panel-inner">
+                              <div className="accordion-panel-content">
+                                {g.users.map((u: any) => {
+                                  const isSales = (u.roles || []).includes('sales');
+                                  const isLeader = (u.roles || []).includes('leader');
+                                  const hasCommission = isSales || isLeader;
+                                  const rawRate = isLeader ? Number(u.leader_commission_rate) : Number(u.member_commission_rate);
+                                  const basisHint = isLeader && isSales ? '总/净利润' : isLeader ? '按净利润' : '按总利润';
+                                  return (
+                                    <div
+                                      key={u.id}
+                                      className="staff-grid px-2.5 py-[11px] text-[13px] hover-row border-t"
+                                      style={{
+                                        borderColor: 'var(--c-hairline)',
+                                        color: 'var(--c-text)',
+                                      }}
                                     >
-                                      <Pencil size={12} strokeWidth={1.6} />
-                                      <span>编辑</span>
-                                    </button>
-                                  </td>
-                                </tr>
-                              );
-                            })}
-                        </React.Fragment>
+                                      <div className="px-2 min-w-0">
+                                        <div className="font-medium truncate">{u.real_name}</div>
+                                        <div className="text-[11px] mono truncate" style={{ color: 'var(--c-text-3)' }}>
+                                          {u.username}
+                                        </div>
+                                      </div>
+                                      <div className="px-2 whitespace-nowrap">
+                                        {(u.roles || []).map((r: string) => ROLE_LABELS[r] || r).join(' · ')}
+                                      </div>
+                                      <div className="px-2 whitespace-nowrap">
+                                        {hasCommission ? (
+                                          <div className="inline-flex items-center gap-1.5">
+                                            <input
+                                              key={`${u.id}-${rawRate}`}
+                                              type="number"
+                                              step="0.01"
+                                              min="0"
+                                              tabIndex={isExpanded ? 0 : -1}
+                                              defaultValue={Number((rawRate * 100).toFixed(2))}
+                                              onBlur={async (e) => {
+                                                const pct = Number(e.target.value);
+                                                if (!Number.isNaN(pct) && pct >= 0) {
+                                                  await apiFetch(`/api/settings/users/${u.id}`, {
+                                                    method: 'PUT',
+                                                    body: JSON.stringify({ commission_rate: (pct / 100).toFixed(4) }),
+                                                  });
+                                                  setMsg(`已更新 ${u.real_name} 提成比例为 ${pct}%`);
+                                                  await refreshAll();
+                                                }
+                                              }}
+                                              className="field-input w-20 num py-1 text-right"
+                                            />
+                                            <span className="text-xs" style={{ color: 'var(--c-text-3)' }}>%</span>
+                                            <span className="text-[11px]" style={{ color: 'var(--c-text-3)' }}>
+                                              （{basisHint}）
+                                            </span>
+                                          </div>
+                                        ) : (
+                                          <span className="text-xs" style={{ color: 'var(--c-text-3)' }}>—</span>
+                                        )}
+                                      </div>
+                                      <div className="px-2 whitespace-nowrap">
+                                        <StatusPill label={u.status === 'active' ? '正常' : '已停用'} tone={u.status === 'active' ? 'pos' : 'neutral'} />
+                                      </div>
+                                      <div className="px-2 text-right whitespace-nowrap">
+                                        <button
+                                          type="button"
+                                          tabIndex={isExpanded ? 0 : -1}
+                                          onClick={() => openEditUser(u)}
+                                          className="inline-flex items-center gap-1 text-xs cursor-pointer px-2 py-1 rounded-[6px] hover-row"
+                                          style={{ color: 'var(--c-primary)' }}
+                                        >
+                                          <Pencil size={12} strokeWidth={1.6} />
+                                          <span>编辑</span>
+                                        </button>
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          </div>
+                        </div>
                       );
-                    })
-                  )}
-                </tbody>
-              </table>
+                    })}
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         </div>

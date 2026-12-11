@@ -494,6 +494,100 @@ body {
   opacity: 1;
   transform: translateY(-50%) translateX(0);
 }
+
+/* Smooth Collapsible Accordion & Fixed-Track Staff Grid */
+.staff-grid {
+  display: grid;
+  grid-template-columns:
+    minmax(165px, 1.35fr)
+    minmax(115px, 1fr)
+    minmax(215px, 1.55fr)
+    minmax(96px, 0.75fr)
+    minmax(84px, 0.55fr);
+  align-items: center;
+}
+
+.accordion-trigger {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 16px;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+  background: var(--c-elevated);
+  color: var(--c-text-2);
+  border: none;
+  cursor: pointer;
+  user-select: none;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.accordion-trigger:hover {
+  background: color-mix(in srgb, var(--c-elevated) 92%, var(--c-text) 8%);
+  color: var(--c-text);
+}
+
+.accordion-chevron {
+  flex-shrink: 0;
+  color: var(--c-text-3);
+  transform: rotate(0deg);
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), color 150ms ease;
+}
+
+.accordion-trigger[aria-expanded="true"] .accordion-chevron {
+  transform: rotate(90deg);
+  color: var(--c-text-2);
+}
+
+.accordion-panel {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    grid-template-rows 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 170ms ease,
+    visibility 0s linear 240ms;
+}
+
+.accordion-panel[data-open="true"] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  visibility: visible;
+  transition:
+    grid-template-rows 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 200ms ease 40ms,
+    visibility 0s linear 0s;
+}
+
+.accordion-panel-inner {
+  overflow: hidden;
+  min-height: 0;
+}
+
+.accordion-panel-content {
+  transform: translate3d(0, -4px, 0);
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.accordion-panel[data-open="true"] .accordion-panel-content {
+  transform: translate3d(0, 0, 0);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .accordion-chevron,
+  .accordion-panel,
+  .accordion-panel[data-open="true"],
+  .accordion-panel-content {
+    transition: none !important;
+    transform: none !important;
+  }
+  .accordion-trigger[aria-expanded="true"] .accordion-chevron {
+    transform: rotate(90deg) !important;
+  }
+}
 }
 
 button:not(.field-trigger):focus-visible,
