@@ -213,7 +213,12 @@ export interface PaymentRequest {
 export interface ProjectReceipt {
   id: number;
   project_id: number;
-  project?: { id: number; project_code: string; name: string; customer?: { name: string } };
+  project?: {
+    id: number;
+    project_code: string;
+    name: string;
+    customer?: { name: string; company_name?: string };
+  };
   amount: string;
   received_at: string;
   receipt_method: string;
@@ -223,6 +228,7 @@ export interface ProjectReceipt {
   invoice_attachments_json: string;
   remark: string;
   operator?: { real_name: string };
+  created_at?: string;
 }
 
 export interface CommissionItem {

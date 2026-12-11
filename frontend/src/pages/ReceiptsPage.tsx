@@ -1,19 +1,21 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus, Download } from 'lucide-react';
+import { Plus, Download, Eye, Paperclip } from 'lucide-react';
 import { apiFetch, fmtMoney, fmtDate, parseJSON } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { ProjectReceipt, FileItem, Project } from '../types';
 import { Modal, FileUploader } from '../components/UI';
 import { CustomSelect } from '../components/CustomSelect';
 import { DatePicker } from '../components/DatePicker';
+import { ReceiptDetailModal } from '../components/ReceiptDetailModal';
 
 export const ReceiptsPage: React.FC = () => {
   const { hasRole } = useAuth();
   const navigate = useNavigate();
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
+  const [inspectReceipt, setInspectReceipt] = useState<ProjectReceipt | null>(null);
   const [files, setFiles] = useState<FileItem[]>([]);
   const [err, setErr] = useState('');
   const [form, setForm] = useState({
@@ -124,23 +126,31 @@ export const ReceiptsPage: React.FC = () => {
                 <th scope="col">开票留档</th>
                 <th scope="col">回款凭证</th>
                 <th scope="col">经办财务</th>
+                <th scope="col" style={{ textAlign: 'right' }}>凭证明细</th>
               </tr>
             </thead>
             <tbody>
               {isLoading ? (
-                <tr><td colSpan={8} className="text-center py-10 text-xs" style={{ color: 'var(--c-text-3)' }}>加载中...</td></tr>
+                <tr><td colSpan={9} className="text-center py-10 text-xs" style={{ color: 'var(--c-text-3)' }}>加载中...</td></tr>
               ) : (data?.items || []).length === 0 ? (
-                <tr><td colSpan={8} className="text-center py-10 text-xs" style={{ color: 'var(--c-text-3)' }}>暂无回款记录</td></tr>
+                <tr><td colSpan={9} className="text-center py-10 text-xs" style={{ color: 'var(--c-text-3)' }}>暂无回款记录</td></tr>
               ) : (
                 (data?.items || []).map((r) => {
                   const vFiles = parseJSON<FileItem[]>(r.voucher_attachments_json, []);
                   return (
-                    <tr key={r.id}>
+                    <tr
+                      key={r.id}
+                      onClick={() => setInspectReceipt(r)}
+                      className="cursor-pointer"
+                    >
                       <td className="num">{fmtDate(r.received_at)}</td>
                       <td>
                         <button
                           type="button"
-                          onClick={() => navigate(`/projects/${r.project_id}`)}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            navigate(`/projects/${r.project_id}`);
+                          }}
                           className="font-medium hover:underline text-left cursor-pointer"
                         >
                           {r.project?.name || `项目 #${r.project_id}`}
@@ -160,15 +170,33 @@ export const ReceiptsPage: React.FC = () => {
                           : '未开票'}
                       </td>
                       <td>
-                        {vFiles.length === 0
-                          ? '—'
-                          : vFiles.map((f, i) => (
-                              <a key={i} href={f.url} target="_blank" rel="noreferrer" className="text-xs underline mr-2" style={{ color: 'var(--c-primary)' }}>
-                                {f.original_name}
-                              </a>
-                            ))}
+                        {vFiles.length === 0 ? (
+                          <span style={{ color: 'var(--c-text-3)' }}>—</span>
+                        ) : (
+                          <span
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[6px] text-xs num"
+                            style={{ background: 'var(--c-elevated)', color: 'var(--c-text-2)' }}
+                          >
+                            <Paperclip size={11} strokeWidth={1.6} />
+                            <span>{vFiles.length} 份凭证</span>
+                          </span>
+                        )}
                       </td>
                       <td style={{ color: 'var(--c-text-2)' }}>{r.operator?.real_name || '—'}</td>
+                      <td style={{ textAlign: 'right' }}>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setInspectReceipt(r);
+                          }}
+                          className="inline-flex items-center gap-1 text-xs cursor-pointer hover:underline font-medium"
+                          style={{ color: 'var(--c-primary)' }}
+                        >
+                          <Eye size={13} strokeWidth={1.5} />
+                          <span>查看明细</span>
+                        </button>
+                      </td>
                     </tr>
                   );
                 })
@@ -257,6 +285,11 @@ export const ReceiptsPage: React.FC = () => {
           </div>
         </form>
       </Modal>
+
+      <ReceiptDetailModal
+        receipt={inspectReceipt}
+        onClose={() => setInspectReceipt(null)}
+      />
     </div>
   );
 };

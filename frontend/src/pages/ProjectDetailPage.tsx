@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import { apiFetch, fmtMoney, fmtPercent, fmtDate, parseJSON } from '../api/client';
 import { useAuth } from '../context/AuthContext';
-import { DocLink, FileItem, PaymentRequest, ProjectPaymentAccount } from '../types';
+import { DocLink, FileItem, PaymentRequest, ProjectPaymentAccount, ProjectReceipt } from '../types';
 import {
   Modal,
   MoneyDisplay,
@@ -28,6 +28,7 @@ import { DatePicker } from '../components/DatePicker';
 import { MultiSelect } from '../components/MultiSelect';
 import { SegmentedTabs } from '../components/SegmentedTabs';
 import { PaymentVoucherModal } from '../components/PaymentVoucherModal';
+import { ReceiptDetailModal } from '../components/ReceiptDetailModal';
 
 const isCorporateChannel = (name?: string) => Boolean(name && name.includes('对公'));
 
@@ -39,6 +40,7 @@ export const ProjectDetailPage: React.FC = () => {
 
   const [tab, setTab] = useState<'overview' | 'accounts' | 'payments' | 'adjustments' | 'receipts' | 'hr'>('overview');
   const [inspectPayment, setInspectPayment] = useState<PaymentRequest | null>(null);
+  const [inspectReceipt, setInspectReceipt] = useState<ProjectReceipt | null>(null);
 
   const { data, isLoading, error } = useQuery({
     queryKey: ['project', id],
@@ -809,20 +811,25 @@ export const ProjectDetailPage: React.FC = () => {
                       <th scope="col">开票留档</th>
                       <th scope="col">凭证</th>
                       <th scope="col">备注</th>
+                      <th scope="col" style={{ textAlign: 'right' }}>凭证明细</th>
                     </tr>
                   </thead>
                   <tbody>
                     {(data.receipts || []).length === 0 ? (
                       <tr>
-                        <td colSpan={6} className="text-center py-8 text-xs" style={{ color: 'var(--c-text-3)' }}>
+                        <td colSpan={7} className="text-center py-8 text-xs" style={{ color: 'var(--c-text-3)' }}>
                           暂无回款记录
                         </td>
                       </tr>
                     ) : (
-                      (data.receipts || []).map((r: any) => {
+                      (data.receipts || []).map((r: ProjectReceipt) => {
                         const vFiles = parseJSON<FileItem[]>(r.voucher_attachments_json, []);
                         return (
-                          <tr key={r.id}>
+                          <tr
+                            key={r.id}
+                            onClick={() => setInspectReceipt(r)}
+                            className="cursor-pointer"
+                          >
                             <td className="num">{fmtDate(r.received_at)}</td>
                             <td className="num font-medium" style={{ textAlign: 'right', color: 'var(--c-pos)' }}>
                               {fmtMoney(r.amount)}
@@ -836,22 +843,33 @@ export const ProjectDetailPage: React.FC = () => {
                                 : '未开票'}
                             </td>
                             <td>
-                              {vFiles.length === 0
-                                ? '—'
-                                : vFiles.map((f, idx) => (
-                                    <a
-                                      key={idx}
-                                      href={f.url}
-                                      target="_blank"
-                                      rel="noreferrer"
-                                      className="text-xs underline mr-2"
-                                      style={{ color: 'var(--c-primary)' }}
-                                    >
-                                      {f.original_name}
-                                    </a>
-                                  ))}
+                              {vFiles.length === 0 ? (
+                                <span style={{ color: 'var(--c-text-3)' }}>—</span>
+                              ) : (
+                                <span
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[6px] text-xs num"
+                                  style={{ background: 'var(--c-elevated)', color: 'var(--c-text-2)' }}
+                                >
+                                  <Paperclip size={11} strokeWidth={1.6} />
+                                  <span>{vFiles.length} 份凭证</span>
+                                </span>
+                              )}
                             </td>
                             <td style={{ color: 'var(--c-text-2)' }}>{r.remark || '—'}</td>
+                            <td style={{ textAlign: 'right' }}>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setInspectReceipt(r);
+                                }}
+                                className="inline-flex items-center gap-1 text-xs cursor-pointer hover:underline font-medium"
+                                style={{ color: 'var(--c-primary)' }}
+                              >
+                                <Eye size={13} strokeWidth={1.5} />
+                                <span>查看明细</span>
+                              </button>
+                            </td>
                           </tr>
                         );
                       })
@@ -1008,6 +1026,18 @@ export const ProjectDetailPage: React.FC = () => {
         payment={inspectPayment}
         onClose={() => setInspectPayment(null)}
         onUpdated={refresh}
+      />
+
+      {/* Single Receipt Detail & Voucher Inspection Modal */}
+      <ReceiptDetailModal
+        receipt={inspectReceipt}
+        projectFallback={{
+          id: proj.id,
+          project_code: proj.project_code,
+          name: proj.name,
+          customer: proj.customer,
+        }}
+        onClose={() => setInspectReceipt(null)}
       />
 
       {/* Modals */}
