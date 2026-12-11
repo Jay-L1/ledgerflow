@@ -12,10 +12,8 @@ import {
   SlidersHorizontal,
   Bell,
   LogOut,
-  Menu,
   PanelLeftClose,
   PanelLeftOpen,
-  X,
   KeyRound,
   CheckCheck,
   Sun,
@@ -140,7 +138,7 @@ export const AppShell: React.FC = () => {
   const SidebarContent = (
     <div className="flex flex-col justify-between h-full p-4">
       <div className="space-y-6">
-        <div className="flex items-center justify-between px-2 pt-1">
+        <div className="flex items-center px-2 pt-1">
           <div className="flex items-center gap-2.5">
             <div
               className="w-8 h-8 rounded-[10px] flex items-center justify-center font-semibold text-xs shrink-0"
@@ -152,19 +150,6 @@ export const AppShell: React.FC = () => {
               LedgerFlow 台账
             </span>
           </div>
-          <button
-            type="button"
-            onClick={() => {
-              setMobileOpen(false);
-              setSidebarOpen(false);
-            }}
-            className="icon-btn w-8 h-8"
-            style={{ color: 'var(--c-text-3)' }}
-            title="收起侧边栏"
-            aria-label="收起侧边栏"
-          >
-            <X size={16} strokeWidth={1.5} />
-          </button>
         </div>
 
         <nav className="space-y-1" aria-label="主导航">
@@ -296,22 +281,17 @@ export const AppShell: React.FC = () => {
           className="h-14 px-4 sm:px-6 flex items-center justify-between sticky top-0 z-30 transition-colors duration-200"
           style={{ background: 'var(--c-surface)', borderBottom: '1px solid var(--c-hairline)' }}
         >
-          <div className="flex items-center gap-2">
-            {/* Mobile drawer trigger */}
+          <div className="flex items-center">
             <button
               type="button"
-              onClick={() => setMobileOpen(true)}
-              className="lg:hidden icon-btn w-8 h-8"
-              style={{ color: 'var(--c-text-2)' }}
-              aria-label="打开导航菜单"
-            >
-              <Menu size={18} strokeWidth={1.5} />
-            </button>
-            {/* Desktop sidebar collapse/expand trigger */}
-            <button
-              type="button"
-              onClick={() => setSidebarOpen((v) => !v)}
-              className="hidden lg:inline-flex icon-btn w-8 h-8"
+              onClick={() => {
+                if (window.innerWidth >= 1024) {
+                  setSidebarOpen((v) => !v);
+                } else {
+                  setMobileOpen((v) => !v);
+                }
+              }}
+              className="icon-btn w-8 h-8"
               style={{ color: 'var(--c-text-2)' }}
               title={sidebarOpen ? '收起侧边栏' : '展开侧边栏'}
               aria-label={sidebarOpen ? '收起侧边栏' : '展开侧边栏'}

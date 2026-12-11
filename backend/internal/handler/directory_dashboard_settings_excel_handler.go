@@ -717,8 +717,21 @@ func (s *Server) ListUsers(c *gin.Context) {
 	res := make([]gin.H, 0, len(users))
 	for _, u := range users {
 		roles := make([]string, 0, len(u.Roles))
+		isSales, isLeader := false, false
 		for _, r := range u.Roles {
 			roles = append(roles, r.RoleCode)
+			if r.RoleCode == domain.RoleSales {
+				isSales = true
+			}
+			if r.RoleCode == domain.RoleLeader {
+				isLeader = true
+			}
+		}
+		unifiedRate := domain.Zero
+		if isLeader {
+			unifiedRate = u.LeaderCommissionRate
+		} else if isSales {
+			unifiedRate = u.MemberCommissionRate
 		}
 		res = append(res, gin.H{
 			"id":                     u.ID,
@@ -727,6 +740,7 @@ func (s *Server) ListUsers(c *gin.Context) {
 			"department_id":          u.DepartmentID,
 			"department":             u.Department,
 			"roles":                  roles,
+			"commission_rate":        unifiedRate,
 			"member_commission_rate": u.MemberCommissionRate,
 			"leader_commission_rate": u.LeaderCommissionRate,
 			"status":                 u.Status,
@@ -744,6 +758,7 @@ func (s *Server) CreateUser(c *gin.Context) {
 		RealName             string   `json:"real_name" binding:"required"`
 		DepartmentID         *uint    `json:"department_id"`
 		Roles                []string `json:"roles" binding:"required"`
+		CommissionRate       string   `json:"commission_rate"`
 		MemberCommissionRate string   `json:"member_commission_rate"`
 		LeaderCommissionRate string   `json:"leader_commission_rate"`
 	}
@@ -781,11 +796,20 @@ func (s *Server) CreateUser(c *gin.Context) {
 	hash, _ := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
 	mRate := domain.Zero
 	lRate := domain.Zero
+	unifiedStr := strings.TrimSpace(req.CommissionRate)
 	if hasSales {
-		mRate, _ = decimal.NewFromString(strings.TrimSpace(req.MemberCommissionRate))
+		if unifiedStr != "" {
+			mRate, _ = decimal.NewFromString(unifiedStr)
+		} else {
+			mRate, _ = decimal.NewFromString(strings.TrimSpace(req.MemberCommissionRate))
+		}
 	}
 	if hasLeader {
-		lRate, _ = decimal.NewFromString(strings.TrimSpace(req.LeaderCommissionRate))
+		if unifiedStr != "" {
+			lRate, _ = decimal.NewFromString(unifiedStr)
+		} else {
+			lRate, _ = decimal.NewFromString(strings.TrimSpace(req.LeaderCommissionRate))
+		}
 	}
 
 	var u model.User
@@ -828,6 +852,7 @@ func (s *Server) UpdateUser(c *gin.Context) {
 		RealName             *string   `json:"real_name"`
 		DepartmentID         *uint     `json:"department_id"`
 		Roles                *[]string `json:"roles"`
+		CommissionRate       *string   `json:"commission_rate"`
 		MemberCommissionRate *string   `json:"member_commission_rate"`
 		LeaderCommissionRate *string   `json:"leader_commission_rate"`
 		Status               *string   `json:"status"`
@@ -875,7 +900,22 @@ func (s *Server) UpdateUser(c *gin.Context) {
 	}
 
 	updates := map[string]any{}
-	// V2 Rule #2: Only store member rate for sales, leader rate for leader
+	// Unified commission_rate maps to sales/leader rate according to effective role
+	if req.CommissionRate != nil {
+		if v, err := decimal.NewFromString(strings.TrimSpace(*req.CommissionRate)); err == nil {
+			if effRoles[domain.RoleSales] {
+				updates["member_commission_rate"] = v
+			} else {
+				updates["member_commission_rate"] = domain.Zero
+			}
+			if effRoles[domain.RoleLeader] {
+				updates["leader_commission_rate"] = v
+			} else {
+				updates["leader_commission_rate"] = domain.Zero
+			}
+		}
+	}
+	// Backwards-compatible explicit fields: only store member rate for sales, leader rate for leader
 	if req.MemberCommissionRate != nil {
 		if effRoles[domain.RoleSales] {
 			if v, err := decimal.NewFromString(strings.TrimSpace(*req.MemberCommissionRate)); err == nil {

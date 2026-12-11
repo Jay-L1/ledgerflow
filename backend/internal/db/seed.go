@@ -16,15 +16,58 @@ func dec(s string) decimal.Decimal {
 	return v
 }
 
+// migrateLegacyChannels smoothly migrates older channel names (对公/对公开票/对私)
+// to the canonical 5-channel set without breaking existing foreign keys.
+func migrateLegacyChannels(gdb *gorm.DB) error {
+	mergeOrRename := func(oldName, newName string) error {
+		var oldCh model.PaymentChannel
+		if err := gdb.Where("name = ?", oldName).First(&oldCh).Error; err != nil {
+			return nil // legacy channel does not exist
+		}
+		var newCh model.PaymentChannel
+		if err := gdb.Where("name = ?", newName).First(&newCh).Error; err == gorm.ErrRecordNotFound {
+			if err := gdb.Model(&oldCh).Update("name", newName).Error; err != nil {
+				return err
+			}
+			gdb.Model(&model.PaymentRequest{}).Where("channel_id = ?", oldCh.ID).Update("channel_name_snapshot", newName)
+			return nil
+		} else if err != nil {
+			return err
+		}
+		// Both exist: reassign all references from oldCh -> newCh and delete oldCh
+		gdb.Model(&model.ProjectPaymentAccount{}).Where("channel_id = ?", oldCh.ID).Update("channel_id", newCh.ID)
+		gdb.Model(&model.PaymentRequest{}).Where("channel_id = ?", oldCh.ID).Updates(map[string]any{
+			"channel_id":            newCh.ID,
+			"channel_name_snapshot": newName,
+		})
+		gdb.Model(&model.Supplier{}).Where("default_channel_id = ?", oldCh.ID).Update("default_channel_id", newCh.ID)
+		return gdb.Delete(&oldCh).Error
+	}
+
+	if err := mergeOrRename("对公", "对公转账"); err != nil {
+		return err
+	}
+	if err := mergeOrRename("对公开票", "对公转账"); err != nil {
+		return err
+	}
+	if err := mergeOrRename("对私", "其他对私渠道"); err != nil {
+		return err
+	}
+	return nil
+}
+
 // SeedDefaults ensures core lookup dictionaries (payment channels, tax rules, receipt methods) exist.
 func SeedDefaults(gdb *gorm.DB) error {
+	if err := migrateLegacyChannels(gdb); err != nil {
+		return err
+	}
+
 	channels := []model.PaymentChannel{
-		{Name: "云账户", FeeRate: dec("0.0580"), IsFlexEmployment: true, SortOrder: 1, Status: "active"},
-		{Name: "对公", FeeRate: dec("0.0000"), IsFlexEmployment: false, SortOrder: 2, Status: "active"},
-		{Name: "对公开票", FeeRate: dec("0.0000"), IsFlexEmployment: false, SortOrder: 3, Status: "active"},
-		{Name: "对私", FeeRate: dec("0.0000"), IsFlexEmployment: false, SortOrder: 4, Status: "active"},
-		{Name: "支付宝", FeeRate: dec("0.0000"), IsFlexEmployment: false, SortOrder: 5, Status: "active"},
-		{Name: "微信", FeeRate: dec("0.0000"), IsFlexEmployment: false, SortOrder: 6, Status: "active"},
+		{Name: "对公转账", FeeRate: dec("0.0000"), IsFlexEmployment: false, SortOrder: 1, Status: "active"},
+		{Name: "云账户", FeeRate: dec("0.0580"), IsFlexEmployment: true, SortOrder: 2, Status: "active"},
+		{Name: "支付宝", FeeRate: dec("0.0000"), IsFlexEmployment: false, SortOrder: 3, Status: "active"},
+		{Name: "微信", FeeRate: dec("0.0000"), IsFlexEmployment: false, SortOrder: 4, Status: "active"},
+		{Name: "其他对私渠道", FeeRate: dec("0.0000"), IsFlexEmployment: false, SortOrder: 5, Status: "active"},
 	}
 	for _, ch := range channels {
 		var existing model.PaymentChannel
@@ -32,6 +75,8 @@ func SeedDefaults(gdb *gorm.DB) error {
 			if err := gdb.Create(&ch).Error; err != nil {
 				return err
 			}
+		} else if err == nil && existing.SortOrder != ch.SortOrder {
+			gdb.Model(&existing).Update("sort_order", ch.SortOrder)
 		}
 	}
 
@@ -112,10 +157,9 @@ func SeedDemoData(gdb *gorm.DB) error {
 	sales2 := createUser("sales2", "百万", &dept1.ID, "0.0800", "0.0000", domain.RoleSales)
 	sales3 := createUser("sales3", "柚子", &dept2.ID, "0.1000", "0.0000", domain.RoleSales)
 
-	var chCloud, chCorp, chCorpInv, chAlipay model.PaymentChannel
+	var chCloud, chCorp, chAlipay model.PaymentChannel
 	gdb.Where("name = ?", "云账户").First(&chCloud)
-	gdb.Where("name = ?", "对公").First(&chCorp)
-	gdb.Where("name = ?", "对公开票").First(&chCorpInv)
+	gdb.Where("name = ?", "对公转账").First(&chCorp)
 	gdb.Where("name = ?", "支付宝").First(&chAlipay)
 
 	custHeyi := model.Customer{Name: "合屹", CompanyName: "上海合屹动漫文化有限公司", ContactInfo: "商务对接群"}
@@ -133,7 +177,7 @@ func SeedDemoData(gdb *gorm.DB) error {
 
 	supBlogger := model.Supplier{Name: "博主批量结款", Category: "博主", DefaultChannelID: &chCloud.ID, AccountInfo: "云账户批量发放"}
 	supWumao := model.Supplier{Name: "五毛一锤", Category: "渠道", DefaultChannelID: &chCloud.ID, AccountInfo: "云账户签约主体"}
-	supHanbao := model.Supplier{Name: "汉堡（顺栗文化工作室）", Category: "渠道", DefaultChannelID: &chCorpInv.ID, AccountInfo: "佛山市三水区顺栗文化传媒工作室（个人独资） · 招行佛山支行"}
+	supHanbao := model.Supplier{Name: "汉堡（顺栗文化工作室）", Category: "渠道", DefaultChannelID: &chCorp.ID, AccountInfo: "佛山市三水区顺栗文化传媒工作室（个人独资） · 招行佛山支行"}
 	supLaoxu := model.Supplier{Name: "老徐", Category: "渠道", DefaultChannelID: &chCorp.ID, AccountInfo: "老徐视频号对公账户"}
 	gdb.Create(&supBlogger)
 	gdb.Create(&supWumao)
@@ -219,7 +263,7 @@ func SeedDemoData(gdb *gorm.DB) error {
 	gdb.Create(&model.ProjectMember{ProjectID: p2.ID, UserID: sales2.ID})
 	acc2Wumao := model.ProjectPaymentAccount{ProjectID: p2.ID, SupplierID: &supWumao.ID, SupplierName: supWumao.Name, ChannelID: chCloud.ID, AccountInfo: "云账户发放"}
 	acc2Hanbao := model.ProjectPaymentAccount{
-		ProjectID: p2.ID, SupplierID: &supHanbao.ID, SupplierName: supHanbao.Name, ChannelID: chCorpInv.ID,
+		ProjectID: p2.ID, SupplierID: &supHanbao.ID, SupplierName: supHanbao.Name, ChannelID: chCorp.ID,
 		PayeeName: "佛山市三水区顺栗文化传媒工作室（个人独资）", BankName: "招商银行佛山三水支行", BankAccountNo: "757904128810901",
 		AccountInfo: "收款人：佛山市三水区顺栗文化传媒工作室（个人独资） | 开户行：招商银行佛山三水支行 | 账号：757904128810901",
 	}
@@ -227,7 +271,7 @@ func SeedDemoData(gdb *gorm.DB) error {
 	gdb.Create(&acc2Hanbao)
 	gdb.Create(&model.PaymentRequest{
 		RequestNo: "PAY-20261120-001", ProjectID: p2.ID, PaymentAccountID: acc2Hanbao.ID,
-		SupplierNameSnapshot: acc2Hanbao.SupplierName, ChannelID: chCorpInv.ID, ChannelNameSnapshot: chCorpInv.Name, ChannelFeeRateSnapshot: chCorpInv.FeeRate,
+		SupplierNameSnapshot: acc2Hanbao.SupplierName, ChannelID: chCorp.ID, ChannelNameSnapshot: chCorp.Name, ChannelFeeRateSnapshot: chCorp.FeeRate,
 		Purpose: "汉堡渠道执行结款（已开专票）", Amount: dec("4680.00"), FlexFeeAmount: dec("0.00"),
 		Status: domain.PaymentStatusPaid, ApplicantID: sales2.ID, SubmittedAt: &tNov14, PaidDate: &tNov14, PaidBy: &finance.ID,
 	})
@@ -411,14 +455,14 @@ func SeedDemoData(gdb *gorm.DB) error {
 	gdb.Create(&p6)
 	gdb.Create(&model.ProjectMember{ProjectID: p6.ID, UserID: sales1.ID})
 	acc6Hanbao := model.ProjectPaymentAccount{
-		ProjectID: p6.ID, SupplierID: &supHanbao.ID, SupplierName: supHanbao.Name, ChannelID: chCorpInv.ID,
+		ProjectID: p6.ID, SupplierID: &supHanbao.ID, SupplierName: supHanbao.Name, ChannelID: chCorp.ID,
 		PayeeName: "佛山市三水区顺栗文化传媒工作室（个人独资）", BankName: "招商银行佛山三水支行", BankAccountNo: "757904128810901",
 		AccountInfo: "收款人：佛山市三水区顺栗文化传媒工作室（个人独资） | 开户行：招商银行佛山三水支行 | 账号：757904128810901",
 	}
 	gdb.Create(&acc6Hanbao)
 	gdb.Create(&model.PaymentRequest{
 		RequestNo: "PAY-20261211-003", ProjectID: p6.ID, PaymentAccountID: acc6Hanbao.ID,
-		SupplierNameSnapshot: acc6Hanbao.SupplierName, ChannelID: chCorpInv.ID, ChannelNameSnapshot: chCorpInv.Name, ChannelFeeRateSnapshot: chCorpInv.FeeRate,
+		SupplierNameSnapshot: acc6Hanbao.SupplierName, ChannelID: chCorp.ID, ChannelNameSnapshot: chCorp.Name, ChannelFeeRateSnapshot: chCorp.FeeRate,
 		Purpose: "藏锋渠道执行尾款（已收专票）", Amount: dec("7400.00"), FlexFeeAmount: dec("0.00"),
 		Status: domain.PaymentStatusPendingReview, ApplicantID: sales1.ID, SubmittedAt: &tDec11,
 	})

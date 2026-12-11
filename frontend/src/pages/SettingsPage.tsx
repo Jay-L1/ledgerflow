@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus, Trash2, Send } from 'lucide-react';
+import { Plus, Trash2, Send, Search, ChevronDown, ChevronRight, ChevronsUpDown } from 'lucide-react';
 import { apiFetch, fmtPercent, fmtDate } from '../api/client';
 import { Modal, StatusPill, ROLE_LABELS } from '../components/UI';
 import { CustomSelect } from '../components/CustomSelect';
@@ -15,6 +15,9 @@ export const SettingsPage: React.FC = () => {
 
   const [tab, setTab] = useState<'users' | 'rates' | 'webhooks' | 'audit'>('users');
   const [deptFilter, setDeptFilter] = useState<string>('all');
+  const [userSearch, setUserSearch] = useState<string>('');
+  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
+  const [deptsExpanded, setDeptsExpanded] = useState<boolean>(false);
   const [userModal, setUserModal] = useState(false);
   const [userErr, setUserErr] = useState('');
   const [userForm, setUserForm] = useState({
@@ -23,8 +26,7 @@ export const SettingsPage: React.FC = () => {
     real_name: '',
     department_id: 0,
     roles: ['sales'] as string[],
-    member_commission_rate: '10',
-    leader_commission_rate: '15',
+    commission_rate: '10',
   });
   const [deptName, setDeptName] = useState('');
   const [chForm, setChForm] = useState({ name: '', fee_rate_pct: '', has_fee: false });
@@ -63,22 +65,57 @@ export const SettingsPage: React.FC = () => {
     await qc.invalidateQueries({ queryKey: ['meta'] });
   };
 
-  // V2 Rule #8: Group users by department
+  // V2 Rule #8 + Search & Collapse: Group users by department with name/username/group search
   const groupedUsers = useMemo(() => {
     const raw = usersData?.items || [];
+    const q = userSearch.trim().toLowerCase();
     const filtered = raw.filter((u: any) => {
-      if (deptFilter === 'all') return true;
-      if (deptFilter === 'none') return !u.department_id;
-      return String(u.department_id) === deptFilter;
+      if (deptFilter === 'none') {
+        if (u.department_id) return false;
+      } else if (deptFilter !== 'all') {
+        if (String(u.department_id) !== deptFilter) return false;
+      }
+      if (!q) return true;
+      const gName = (u.department?.name || '管理与职能（未分组）').toLowerCase();
+      return (
+        (u.real_name || '').toLowerCase().includes(q) ||
+        (u.username || '').toLowerCase().includes(q) ||
+        gName.includes(q)
+      );
     });
-    const map = new Map<string, { groupName: string; users: any[] }>();
+    const map = new Map<string, { groupKey: string; groupName: string; users: any[] }>();
     for (const u of filtered) {
+      const gKey = u.department?.id ? String(u.department.id) : 'none';
       const gName = u.department?.name || '管理与职能（未分组）';
-      if (!map.has(gName)) map.set(gName, { groupName: gName, users: [] });
-      map.get(gName)!.users.push(u);
+      if (!map.has(gKey)) map.set(gKey, { groupKey: gKey, groupName: gName, users: [] });
+      map.get(gKey)!.users.push(u);
     }
     return Array.from(map.values());
-  }, [usersData?.items, deptFilter]);
+  }, [usersData?.items, deptFilter, userSearch]);
+
+  const allCollapsed =
+    groupedUsers.length > 0 && groupedUsers.every((g) => Boolean(collapsedGroups[g.groupKey]));
+
+  const toggleGroup = (key: string) => {
+    setCollapsedGroups((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  const toggleAllGroups = () => {
+    if (allCollapsed) {
+      setCollapsedGroups({});
+    } else {
+      const next: Record<string, boolean> = {};
+      for (const g of groupedUsers) next[g.groupKey] = true;
+      setCollapsedGroups(next);
+    }
+  };
+
+  const filteredDepts = useMemo(() => {
+    const list = deptsData?.items || [];
+    const q = userSearch.trim().toLowerCase();
+    if (!q) return list;
+    return list.filter((d: any) => (d.name || '').toLowerCase().includes(q));
+  }, [deptsData?.items, userSearch]);
 
   return (
     <div className="space-y-4">
@@ -102,17 +139,42 @@ export const SettingsPage: React.FC = () => {
         </div>
       )}
 
-      {/* Tab 1: Users & Departments (Grouped by department + Commission only for sales/leader) */}
+      {/* Tab 1: Users & Departments (Grouped, Searchable, Collapsible + Unified Commission Rate) */}
       {tab === 'users' && (
         <div className="space-y-4">
-          <div className="surface-card p-5 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs font-medium" style={{ color: 'var(--c-text-2)' }}>现有小组：</span>
-              {(deptsData?.items || []).map((d: any) => (
-                <span key={d.id} className="px-2.5 py-1 rounded-[6px] text-xs" style={{ background: 'var(--c-elevated)' }}>
-                  {d.name}
-                </span>
-              ))}
+          <div className="surface-card px-5 py-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2 min-w-0 flex-1">
+              <span className="text-xs font-medium shrink-0" style={{ color: 'var(--c-text-2)' }}>
+                现有小组（{(deptsData?.items || []).length}）：
+              </span>
+              {(deptsExpanded ? filteredDepts : filteredDepts.slice(0, 8)).map((d: any) => {
+                const active = deptFilter === String(d.id);
+                return (
+                  <button
+                    key={d.id}
+                    type="button"
+                    onClick={() => setDeptFilter(active ? 'all' : String(d.id))}
+                    className="px-2.5 py-1 rounded-[6px] text-xs cursor-pointer transition-colors"
+                    style={{
+                      background: active ? 'var(--c-primary-soft)' : 'var(--c-elevated)',
+                      color: active ? 'var(--c-primary)' : 'var(--c-text-2)',
+                      fontWeight: active ? 600 : 400,
+                    }}
+                  >
+                    {d.name}
+                  </button>
+                );
+              })}
+              {filteredDepts.length > 8 && (
+                <button
+                  type="button"
+                  onClick={() => setDeptsExpanded((v) => !v)}
+                  className="text-xs cursor-pointer px-2 py-1"
+                  style={{ color: 'var(--c-primary)' }}
+                >
+                  {deptsExpanded ? '收起' : `展开其余 ${filteredDepts.length - 8} 个`}
+                </button>
+              )}
             </div>
             <form
               onSubmit={async (e) => {
@@ -122,7 +184,7 @@ export const SettingsPage: React.FC = () => {
                 setDeptName('');
                 await refreshAll();
               }}
-              className="flex items-center gap-2"
+              className="flex items-center gap-2 shrink-0"
             >
               <input className="field-input w-40" placeholder="新小组名称" value={deptName} onChange={(e) => setDeptName(e.target.value)} />
               <button type="submit" className="btn-ghost text-xs whitespace-nowrap shrink-0">新增小组</button>
@@ -131,8 +193,21 @@ export const SettingsPage: React.FC = () => {
 
           <div className="surface-card overflow-hidden">
             <div className="px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 border-b" style={{ borderColor: 'var(--c-hairline)' }}>
-              <div className="flex flex-wrap items-center gap-3">
-                <span className="text-sm font-medium">员工管理与提成比例（仅组员/组长配置提成）</span>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <div
+                  className="flex items-center gap-2 px-3 py-1.5 rounded-[10px]"
+                  style={{ background: 'var(--c-surface)', boxShadow: '0 0 0 1px var(--c-hairline-strong)' }}
+                >
+                  <Search size={14} strokeWidth={1.5} style={{ color: 'var(--c-text-3)' }} />
+                  <input
+                    type="text"
+                    placeholder="按姓名、用户名或小组名搜索..."
+                    className="text-xs bg-transparent outline-none w-48 sm:w-56"
+                    style={{ color: 'var(--c-text)' }}
+                    value={userSearch}
+                    onChange={(e) => setUserSearch(e.target.value)}
+                  />
+                </div>
                 <div className="w-44">
                   <CustomSelect
                     size="sm"
@@ -150,26 +225,37 @@ export const SettingsPage: React.FC = () => {
                   />
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setUserErr('');
-                  setUserForm({
-                    username: '',
-                    password: '',
-                    real_name: '',
-                    department_id: deptsData?.items?.[0]?.id || 0,
-                    roles: ['sales'],
-                    member_commission_rate: '10',
-                    leader_commission_rate: '15',
-                  });
-                  setUserModal(true);
-                }}
-                className="btn-primary text-xs py-1.5"
-              >
-                <Plus size={14} strokeWidth={1.75} />
-                <span>创建账号</span>
-              </button>
+              <div className="flex items-center gap-2">
+                {groupedUsers.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={toggleAllGroups}
+                    className="btn-ghost text-xs py-1.5"
+                  >
+                    <ChevronsUpDown size={13} strokeWidth={1.6} />
+                    <span>{allCollapsed ? '全部展开' : '全部折叠'}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setUserErr('');
+                    setUserForm({
+                      username: '',
+                      password: '',
+                      real_name: '',
+                      department_id: deptsData?.items?.[0]?.id || 0,
+                      roles: ['sales'],
+                      commission_rate: '10',
+                    });
+                    setUserModal(true);
+                  }}
+                  className="btn-primary text-xs py-1.5"
+                >
+                  <Plus size={14} strokeWidth={1.75} />
+                  <span>创建账号</span>
+                </button>
+              </div>
             </div>
             <div className="data-table-wrap">
               <table className="data-table">
@@ -177,94 +263,100 @@ export const SettingsPage: React.FC = () => {
                   <tr>
                     <th scope="col">姓名 / 用户名</th>
                     <th scope="col">角色</th>
-                    <th scope="col">组员提成比例</th>
-                    <th scope="col">组长提成比例</th>
+                    <th scope="col">提成比例</th>
                     <th scope="col">状态</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {groupedUsers.map((g) => (
-                    <React.Fragment key={g.groupName}>
-                      <tr>
-                        <td
-                          colSpan={5}
-                          className="py-2 px-4 text-xs font-semibold"
-                          style={{ background: 'var(--c-elevated)', color: 'var(--c-text-2)' }}
-                        >
-                          {g.groupName}（{g.users.length} 人）
-                        </td>
-                      </tr>
-                      {g.users.map((u: any) => {
-                        const isSales = (u.roles || []).includes('sales');
-                        const isLeader = (u.roles || []).includes('leader');
-                        return (
-                          <tr key={u.id}>
-                            <td>
-                              <div className="font-medium">{u.real_name}</div>
-                              <div className="text-[11px] mono" style={{ color: 'var(--c-text-3)' }}>{u.username}</div>
-                            </td>
-                            <td>{(u.roles || []).map((r: string) => ROLE_LABELS[r] || r).join(' · ')}</td>
-                            {/* V2 Rule #2: Only sales / leader have commission rate inputs */}
-                            <td>
-                              {isSales ? (
-                                <div className="inline-flex items-center gap-1">
-                                  <input
-                                    type="number"
-                                    step="0.01"
-                                    defaultValue={Number((Number(u.member_commission_rate) * 100).toFixed(2))}
-                                    onBlur={async (e) => {
-                                      const pct = Number(e.target.value);
-                                      if (!Number.isNaN(pct) && pct >= 0) {
-                                        await apiFetch(`/api/settings/users/${u.id}`, {
-                                          method: 'PUT',
-                                          body: JSON.stringify({ member_commission_rate: (pct / 100).toFixed(4) }),
-                                        });
-                                        setMsg(`已更新 ${u.real_name} 组员提成比例为 ${pct}%`);
-                                        await refreshAll();
-                                      }
-                                    }}
-                                    className="field-input w-20 num py-1 text-right"
-                                  />
-                                  <span className="text-xs" style={{ color: 'var(--c-text-3)' }}>%</span>
-                                </div>
-                              ) : (
-                                <span className="text-xs" style={{ color: 'var(--c-text-3)' }}>—</span>
-                              )}
-                            </td>
-                            <td>
-                              {isLeader ? (
-                                <div className="inline-flex items-center gap-1">
-                                  <input
-                                    type="number"
-                                    step="0.01"
-                                    defaultValue={Number((Number(u.leader_commission_rate) * 100).toFixed(2))}
-                                    onBlur={async (e) => {
-                                      const pct = Number(e.target.value);
-                                      if (!Number.isNaN(pct) && pct >= 0) {
-                                        await apiFetch(`/api/settings/users/${u.id}`, {
-                                          method: 'PUT',
-                                          body: JSON.stringify({ leader_commission_rate: (pct / 100).toFixed(4) }),
-                                        });
-                                        setMsg(`已更新 ${u.real_name} 组长提成比例为 ${pct}%`);
-                                        await refreshAll();
-                                      }
-                                    }}
-                                    className="field-input w-20 num py-1 text-right"
-                                  />
-                                  <span className="text-xs" style={{ color: 'var(--c-text-3)' }}>%</span>
-                                </div>
-                              ) : (
-                                <span className="text-xs" style={{ color: 'var(--c-text-3)' }}>—</span>
-                              )}
-                            </td>
-                            <td>
-                              <StatusPill label={u.status === 'active' ? '正常' : '已停用'} tone={u.status === 'active' ? 'pos' : 'neutral'} />
+                  {groupedUsers.length === 0 ? (
+                    <tr>
+                      <td colSpan={4} className="py-10 text-center text-xs" style={{ color: 'var(--c-text-3)' }}>
+                        未找到匹配的员工或小组
+                      </td>
+                    </tr>
+                  ) : (
+                    groupedUsers.map((g) => {
+                      const isCollapsed = !userSearch.trim() && Boolean(collapsedGroups[g.groupKey]);
+                      return (
+                        <React.Fragment key={g.groupKey}>
+                          <tr>
+                            <td
+                              colSpan={4}
+                              onClick={() => toggleGroup(g.groupKey)}
+                              className="py-2 px-4 text-xs font-semibold cursor-pointer select-none"
+                              style={{ background: 'var(--c-elevated)', color: 'var(--c-text-2)' }}
+                            >
+                              <span className="inline-flex items-center gap-1.5">
+                                {isCollapsed ? (
+                                  <ChevronRight size={14} strokeWidth={1.8} style={{ color: 'var(--c-text-3)' }} />
+                                ) : (
+                                  <ChevronDown size={14} strokeWidth={1.8} style={{ color: 'var(--c-text-3)' }} />
+                                )}
+                                <span>{g.groupName}</span>
+                                <span
+                                  className="num font-normal px-1.5 py-0.2 rounded-[5px] text-[11px]"
+                                  style={{ background: 'var(--c-surface)', color: 'var(--c-text-3)' }}
+                                >
+                                  {g.users.length} 人
+                                </span>
+                              </span>
                             </td>
                           </tr>
-                        );
-                      })}
-                    </React.Fragment>
-                  ))}
+                          {!isCollapsed &&
+                            g.users.map((u: any) => {
+                              const isSales = (u.roles || []).includes('sales');
+                              const isLeader = (u.roles || []).includes('leader');
+                              const hasCommission = isSales || isLeader;
+                              const rawRate = isLeader ? Number(u.leader_commission_rate) : Number(u.member_commission_rate);
+                              const basisHint = isLeader && isSales ? '总/净利润' : isLeader ? '按净利润' : '按总利润';
+                              return (
+                                <tr key={u.id}>
+                                  <td>
+                                    <div className="font-medium">{u.real_name}</div>
+                                    <div className="text-[11px] mono" style={{ color: 'var(--c-text-3)' }}>{u.username}</div>
+                                  </td>
+                                  <td>{(u.roles || []).map((r: string) => ROLE_LABELS[r] || r).join(' · ')}</td>
+                                  <td>
+                                    {hasCommission ? (
+                                      <div className="inline-flex items-center gap-1.5">
+                                        <input
+                                          key={`${u.id}-${rawRate}`}
+                                          type="number"
+                                          step="0.01"
+                                          min="0"
+                                          defaultValue={Number((rawRate * 100).toFixed(2))}
+                                          onBlur={async (e) => {
+                                            const pct = Number(e.target.value);
+                                            if (!Number.isNaN(pct) && pct >= 0) {
+                                              await apiFetch(`/api/settings/users/${u.id}`, {
+                                                method: 'PUT',
+                                                body: JSON.stringify({ commission_rate: (pct / 100).toFixed(4) }),
+                                              });
+                                              setMsg(`已更新 ${u.real_name} 提成比例为 ${pct}%`);
+                                              await refreshAll();
+                                            }
+                                          }}
+                                          className="field-input w-20 num py-1 text-right"
+                                        />
+                                        <span className="text-xs" style={{ color: 'var(--c-text-3)' }}>%</span>
+                                        <span className="text-[11px]" style={{ color: 'var(--c-text-3)' }}>
+                                          （{basisHint}）
+                                        </span>
+                                      </div>
+                                    ) : (
+                                      <span className="text-xs" style={{ color: 'var(--c-text-3)' }}>—</span>
+                                    )}
+                                  </td>
+                                  <td>
+                                    <StatusPill label={u.status === 'active' ? '正常' : '已停用'} tone={u.status === 'active' ? 'pos' : 'neutral'} />
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                        </React.Fragment>
+                      );
+                    })
+                  )}
                 </tbody>
               </table>
             </div>
@@ -573,12 +665,10 @@ export const SettingsPage: React.FC = () => {
                   real_name: userForm.real_name,
                   department_id: userForm.department_id || null,
                   roles: userForm.roles,
-                  member_commission_rate: userForm.roles.includes('sales')
-                    ? ((Number(userForm.member_commission_rate) || 0) / 100).toFixed(4)
-                    : '0.0000',
-                  leader_commission_rate: userForm.roles.includes('leader')
-                    ? ((Number(userForm.leader_commission_rate) || 0) / 100).toFixed(4)
-                    : '0.0000',
+                  commission_rate:
+                    userForm.roles.includes('sales') || userForm.roles.includes('leader')
+                      ? ((Number(userForm.commission_rate) || 0) / 100).toFixed(4)
+                      : '0.0000',
                 }),
               });
               setUserModal(false);
@@ -637,33 +727,28 @@ export const SettingsPage: React.FC = () => {
           </div>
 
           {(userForm.roles.includes('sales') || userForm.roles.includes('leader')) && (
-            <div className="grid grid-cols-2 gap-3 p-3 rounded-[10px]" style={{ background: 'var(--c-elevated)' }}>
-              {userForm.roles.includes('sales') && (
-                <div>
-                  <label className="block text-xs mb-1" style={{ color: 'var(--c-text-2)' }}>组员提成比例（%）</label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    className="field-input num"
-                    value={userForm.member_commission_rate}
-                    onChange={(e) => setUserForm({ ...userForm, member_commission_rate: e.target.value })}
-                  />
-                </div>
-              )}
-              {userForm.roles.includes('leader') && (
-                <div>
-                  <label className="block text-xs mb-1" style={{ color: 'var(--c-text-2)' }}>组长提成比例（%）</label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    className="field-input num"
-                    value={userForm.leader_commission_rate}
-                    onChange={(e) => setUserForm({ ...userForm, leader_commission_rate: e.target.value })}
-                  />
-                </div>
-              )}
+            <div className="p-3 rounded-[10px] space-y-1.5" style={{ background: 'var(--c-elevated)' }}>
+              <label className="block text-xs font-medium" style={{ color: 'var(--c-text-2)' }}>
+                提成比例（%）
+              </label>
+              <div className="flex items-center gap-2">
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  className="field-input num w-32"
+                  value={userForm.commission_rate}
+                  onChange={(e) => setUserForm({ ...userForm, commission_rate: e.target.value })}
+                />
+                <span className="text-xs" style={{ color: 'var(--c-text-3)' }}>%</span>
+                <span className="text-[11px]" style={{ color: 'var(--c-text-3)' }}>
+                  {userForm.roles.includes('leader') && !userForm.roles.includes('sales')
+                    ? '按项目净利润计提（季度 10 号发放）'
+                    : userForm.roles.includes('sales') && !userForm.roles.includes('leader')
+                    ? '按项目总利润计提（月度 10 号发放）'
+                    : '组员按总利润、组长按净利润分别计提'}
+                </span>
+              </div>
             </div>
           )}
 

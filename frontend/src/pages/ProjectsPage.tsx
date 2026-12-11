@@ -157,37 +157,10 @@ export const ProjectsPage: React.FC = () => {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-end gap-2">
-        <div
-          className="flex items-center gap-2 px-3 py-1.5 rounded-[10px]"
-          style={{ background: 'var(--c-surface)', boxShadow: '0 0 0 1px var(--c-hairline-strong)' }}
-        >
-          <Search size={15} strokeWidth={1.5} style={{ color: 'var(--c-text-3)' }} />
-          <input
-            type="text"
-            placeholder="搜索编号、项目、客户或群名"
-            className="text-[13px] bg-transparent outline-none w-48 sm:w-56"
-            style={{ color: 'var(--c-text)' }}
-            value={kw}
-            onChange={(e) => setKw(e.target.value)}
-          />
-        </div>
-        <a href="/api/excel/export/projects" className="btn-ghost">
-          <Download size={15} strokeWidth={1.5} />
-          <span>导出 Excel</span>
-        </a>
-        {hasRole('leader', 'boss') && (
-          <button type="button" onClick={openCreateModal} className="btn-primary">
-            <Plus size={15} strokeWidth={1.75} />
-            <span>新建项目</span>
-          </button>
-        )}
-      </div>
-
       <div className="surface-card overflow-hidden">
-        {/* Style 4A Sliding Segmented Tabs + Aggregate Strip (Loss tab stays red!) */}
+        {/* Unified Card Toolbar: Segmented Tabs (Left) + Search & Actions (Right) */}
         <div
-          className="px-5 py-3 flex flex-wrap items-center justify-between gap-4 border-b"
+          className="px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 border-b"
           style={{ borderColor: 'var(--c-hairline)' }}
         >
           <SegmentedTabs
@@ -201,11 +174,44 @@ export const ProjectsPage: React.FC = () => {
             ]}
           />
 
-          {summary && (
-            <div className="flex flex-wrap items-center gap-5 text-xs num" style={{ color: 'var(--c-text-3)' }}>
-              <span>
-                项目数 <strong style={{ color: 'var(--c-text)' }}>{summary.count}</strong>
-              </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <div
+              className="flex items-center gap-2 px-3 py-1.5 rounded-[10px]"
+              style={{ background: 'var(--c-surface)', boxShadow: '0 0 0 1px var(--c-hairline-strong)' }}
+            >
+              <Search size={14} strokeWidth={1.5} style={{ color: 'var(--c-text-3)' }} />
+              <input
+                type="text"
+                placeholder="搜索编号、项目、客户或群名"
+                className="text-[13px] bg-transparent outline-none w-44 sm:w-52"
+                style={{ color: 'var(--c-text)' }}
+                value={kw}
+                onChange={(e) => setKw(e.target.value)}
+              />
+            </div>
+            <a href="/api/excel/export/projects" className="btn-ghost">
+              <Download size={14} strokeWidth={1.5} />
+              <span>导出 Excel</span>
+            </a>
+            {hasRole('leader', 'boss') && (
+              <button type="button" onClick={openCreateModal} className="btn-primary">
+                <Plus size={14} strokeWidth={1.75} />
+                <span>新建项目</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Compact Aggregate Strip */}
+        {summary && (
+          <div
+            className="px-5 py-2.5 flex flex-wrap items-center justify-between gap-x-6 gap-y-1 border-b text-xs num"
+            style={{ background: 'var(--c-sidebar)', borderColor: 'var(--c-hairline)', color: 'var(--c-text-3)' }}
+          >
+            <span>
+              当前列表共 <strong style={{ color: 'var(--c-text)' }}>{summary.count}</strong> 个项目
+            </span>
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
               <span>
                 报价 <strong style={{ color: 'var(--c-text)' }}>{fmtMoney(summary.quote)}</strong>
               </span>
@@ -219,8 +225,8 @@ export const ProjectsPage: React.FC = () => {
                 </strong>
               </span>
             </div>
-          )}
-        </div>
+          </div>
+        )}
 
         <div className="data-table-wrap" tabIndex={0} role="region" aria-label="项目成本利润明细表">
           <table className="data-table">

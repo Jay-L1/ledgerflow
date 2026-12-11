@@ -69,41 +69,47 @@ export const ReceiptsPage: React.FC = () => {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-end gap-2">
-        <a href="/api/excel/export/receipts" className="btn-ghost">
-          <Download size={15} strokeWidth={1.5} />
-          <span>导出 Excel</span>
-        </a>
-        {hasRole('finance', 'boss') && (
-          <button
-            type="button"
-            onClick={() => {
-              setErr('');
-              setFiles([]);
-              setForm((f) => ({
-                ...f,
-                project_id: projData?.items?.[0]?.id || 0,
-                amount: '',
-                invoice_status: 'unbilled',
-                invoice_no: '',
-                remark: '',
-              }));
-              setOpen(true);
-            }}
-            className="btn-primary"
-          >
-            <Plus size={15} strokeWidth={1.75} />
-            <span>新增回款</span>
-          </button>
-        )}
-      </div>
-
       <div className="surface-card overflow-hidden">
-        <div className="px-5 py-3 flex items-center justify-between border-b text-xs num" style={{ borderColor: 'var(--c-hairline)', color: 'var(--c-text-3)' }}>
-          <span>共 {(data?.items || []).length} 笔回款记录</span>
-          <span>
-            合计回款 <strong style={{ color: 'var(--c-pos)' }}>{fmtMoney(data?.total)}</strong>
-          </span>
+        <div
+          className="px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 border-b"
+          style={{ borderColor: 'var(--c-hairline)' }}
+        >
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs num" style={{ color: 'var(--c-text-3)' }}>
+            <span>
+              共 <strong style={{ color: 'var(--c-text)' }}>{(data?.items || []).length}</strong> 笔回款记录
+            </span>
+            <span>
+              合计回款 <strong style={{ color: 'var(--c-pos)' }}>{fmtMoney(data?.total)}</strong>
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <a href="/api/excel/export/receipts" className="btn-ghost">
+              <Download size={14} strokeWidth={1.5} />
+              <span>导出 Excel</span>
+            </a>
+            {hasRole('finance', 'boss') && (
+              <button
+                type="button"
+                onClick={() => {
+                  setErr('');
+                  setFiles([]);
+                  setForm((f) => ({
+                    ...f,
+                    project_id: projData?.items?.[0]?.id || 0,
+                    amount: '',
+                    invoice_status: 'unbilled',
+                    invoice_no: '',
+                    remark: '',
+                  }));
+                  setOpen(true);
+                }}
+                className="btn-primary"
+              >
+                <Plus size={14} strokeWidth={1.75} />
+                <span>新增回款</span>
+              </button>
+            )}
+          </div>
         </div>
 
         <div className="data-table-wrap" tabIndex={0} role="region" aria-label="回款流水表">

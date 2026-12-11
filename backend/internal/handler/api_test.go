@@ -121,7 +121,7 @@ func TestEndToEndBusinessLifecycleAndSnapshotIsolation(t *testing.T) {
 		if ch.Name == "云账户" {
 			cloudChID = ch.ID
 		}
-		if ch.Name == "对公" {
+		if ch.Name == "对公转账" {
 			corpChID = ch.ID
 		}
 	}
@@ -506,7 +506,7 @@ func TestV2SecurityRedisOSSAndBusinessRules(t *testing.T) {
 		}
 	}
 	for _, ch := range meta.Channels {
-		if ch.Name == "对公" {
+		if ch.Name == "对公转账" {
 			corpChID = ch.ID
 		}
 	}
@@ -706,5 +706,32 @@ func TestV2SecurityRedisOSSAndBusinessRules(t *testing.T) {
 	_ = json.Unmarshal(recRes.Body.Bytes(), &recOut)
 	if recOut.Receipt.InvoiceStatus != "unbilled" || recOut.Receipt.InvoiceNo != "" {
 		t.Fatalf("expected unbilled receipt to clear invoice_no, got %+v", recOut.Receipt)
+	}
+
+	// 13. Canonical 5 payment channels + unified commission_rate update
+	chRes := env.doJSON(t, bossCookies, http.MethodGet, "/api/settings/channels", nil)
+	var chOut struct {
+		Items []struct {
+			Name string `json:"name"`
+		} `json:"items"`
+	}
+	_ = json.Unmarshal(chRes.Body.Bytes(), &chOut)
+	expectedChannels := []string{"对公转账", "云账户", "支付宝", "微信", "其他对私渠道"}
+	for _, want := range expectedChannels {
+		found := false
+		for _, got := range chOut.Items {
+			if got.Name == want {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Fatalf("expected canonical channel %q in %+v", want, chOut.Items)
+		}
+	}
+	if w := env.doJSON(t, bossCookies, http.MethodPut, fmt.Sprintf("/api/settings/users/%d", leaderID), map[string]any{
+		"commission_rate": "0.1800",
+	}); w.Code != http.StatusOK {
+		t.Fatalf("unified commission_rate update failed: %d %s", w.Code, w.Body.String())
 	}
 }

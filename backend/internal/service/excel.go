@@ -225,15 +225,20 @@ func ParseAndImportLedgerExcel(gdb *gorm.DB, r io.Reader, commit bool, operatorI
 					continue
 				}
 				if chName == "" {
-					chName = "对私"
-					res.Issues = append(res.Issues, ImportIssue{Sheet: paymentSheet, Row: rowNum, Level: "warning", Message: "付款方式为空，默认映射为「对私」"})
+					chName = "其他对私渠道"
+					res.Issues = append(res.Issues, ImportIssue{Sheet: paymentSheet, Row: rowNum, Level: "warning", Message: "付款方式为空，默认映射为「其他对私渠道」"})
 				}
-				if chName == "云平台" {
+				switch chName {
+				case "云平台":
 					chName = "云账户"
+				case "对公", "对公开票":
+					chName = "对公转账"
+				case "对私":
+					chName = "其他对私渠道"
 				}
 				if _, ok := chByName[chName]; !ok {
-					res.Issues = append(res.Issues, ImportIssue{Sheet: paymentSheet, Row: rowNum, Level: "warning", Message: fmt.Sprintf("未匹配付款渠道「%s」，将映射为「对私」", chName)})
-					chName = "对私"
+					res.Issues = append(res.Issues, ImportIssue{Sheet: paymentSheet, Row: rowNum, Level: "warning", Message: fmt.Sprintf("未匹配付款渠道「%s」，将映射为「其他对私渠道」", chName)})
+					chName = "其他对私渠道"
 				}
 				supName := get(4)
 				if supName == "" {

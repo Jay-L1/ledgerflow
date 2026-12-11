@@ -10,7 +10,7 @@ import {
   CartesianGrid,
   Tooltip,
 } from 'recharts';
-import { ArrowUpRight, FolderKanban, ReceiptText } from 'lucide-react';
+import { ArrowUpRight } from 'lucide-react';
 import { apiFetch, fmtMoney } from '../api/client';
 import { useTheme } from '../context/ThemeContext';
 import { MoneyDisplay } from '../components/UI';
@@ -52,17 +52,6 @@ export const DashboardPage: React.FC = () => {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-end gap-2">
-        <button type="button" onClick={() => navigate('/projects')} className="btn-ghost">
-          <FolderKanban size={15} strokeWidth={1.5} />
-          <span>项目列表</span>
-        </button>
-        <button type="button" onClick={() => navigate('/payments')} className="btn-primary">
-          <ReceiptText size={15} strokeWidth={1.5} />
-          <span>待审核 ({kpi.pending_review})</span>
-        </button>
-      </div>
-
       {/* Row 1: Project Count KPIs */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="surface-card px-5 py-4">

@@ -9,6 +9,7 @@
   --c-bg: #F5F6F8;
   --c-surface: #FFFFFF;
   --c-elevated: #F1F3F6;
+  --c-seg-track: #E8ECF2;
   --c-sidebar: #FAFBFD;
   --c-hover: #F7F9FC;
   --c-hairline: rgba(15, 23, 42, 0.06);
@@ -46,6 +47,7 @@
   --c-bg: #171D26;
   --c-surface: #1F2733;
   --c-elevated: #283241;
+  --c-seg-track: #263142;
   --c-sidebar: #1B222D;
   --c-hover: #2E394A;
   --c-hairline: rgba(226, 232, 240, 0.09);
@@ -266,7 +268,8 @@ body {
   align-items: center;
   padding: 4px;
   border-radius: 11px;
-  background: var(--c-elevated);
+  background: var(--c-seg-track);
+  box-shadow: inset 0 0 0 1px var(--c-hairline);
   max-width: 100%;
   overflow-x: auto;
   scrollbar-width: none;
