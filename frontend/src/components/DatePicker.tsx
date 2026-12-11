@@ -83,7 +83,10 @@ export const DatePicker: React.FC<DatePickerProps> = ({
       setOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setOpen(false);
+      }
     };
     const onScrollOrResize = () => updatePos();
     document.addEventListener('mousedown', onDocDown);
@@ -119,13 +122,11 @@ export const DatePicker: React.FC<DatePickerProps> = ({
         ref={triggerRef}
         type="button"
         disabled={disabled}
+        data-open={open ? 'true' : undefined}
         onClick={() => !disabled && setOpen((v) => !v)}
-        className={`w-full px-3 py-2 rounded-[10px] flex items-center justify-between gap-2 text-[13px] num cursor-pointer transition-all disabled:opacity-50 disabled:cursor-not-allowed ${className}`}
+        className={`field-trigger w-full px-3 py-2 rounded-[10px] flex items-center justify-between gap-2 text-[13px] num cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${className}`}
         style={{
-          background: 'var(--c-surface)',
           color: value ? 'var(--c-text)' : 'var(--c-text-3)',
-          border: `1px solid ${open ? 'var(--c-primary)' : 'var(--c-hairline-strong)'}`,
-          boxShadow: open ? '0 0 0 3px var(--c-primary-soft)' : 'none',
         }}
       >
         <span className="truncate">{value || placeholder}</span>

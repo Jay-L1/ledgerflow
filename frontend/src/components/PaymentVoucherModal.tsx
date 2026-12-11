@@ -305,7 +305,7 @@ export const PaymentVoucherModal: React.FC<{
       {zoomImg && (
         <div
           className="fixed inset-0 z-[100] flex items-center justify-center p-6 anim-backdrop"
-          style={{ background: 'rgba(10, 14, 22, 0.82)', backdropFilter: 'blur(4px)' }}
+          style={{ background: 'rgba(10, 14, 22, 0.86)' }}
           onClick={() => setZoomImg(null)}
         >
           <button

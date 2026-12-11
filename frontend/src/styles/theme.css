@@ -21,6 +21,7 @@
   --c-primary: #5B82B8;
   --c-primary-hover: #4C73A8;
   --c-primary-soft: rgba(91, 130, 184, 0.11);
+  --c-focus-ring: rgba(91, 130, 184, 0.18);
 
   --c-pos: #3F7D63;
   --c-pos-soft: rgba(63, 125, 99, 0.09);
@@ -30,8 +31,8 @@
   --c-neg-soft: rgba(182, 90, 102, 0.10);
 
   --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.03), 0 0 0 1px rgba(15, 23, 42, 0.06);
-  --shadow-pop: 0 12px 32px -6px rgba(15, 23, 42, 0.13), 0 0 0 1px rgba(15, 23, 42, 0.08);
-  --c-backdrop: rgba(15, 23, 42, 0.34);
+  --shadow-pop: 0 16px 40px -8px rgba(15, 23, 42, 0.16), 0 0 0 1px rgba(15, 23, 42, 0.08);
+  --c-backdrop: rgba(15, 23, 42, 0.38);
 
   --r-card: 16px;
   --r-control: 10px;
@@ -57,6 +58,7 @@
   --c-primary: #82A8DB;
   --c-primary-hover: #94B7E6;
   --c-primary-soft: rgba(130, 168, 219, 0.18);
+  --c-focus-ring: rgba(130, 168, 219, 0.25);
 
   --c-pos: #67BE9C;
   --c-pos-soft: rgba(103, 190, 156, 0.15);
@@ -66,8 +68,8 @@
   --c-neg-soft: rgba(228, 140, 151, 0.16);
 
   --shadow-card: 0 2px 6px rgba(0, 0, 0, 0.25), 0 0 0 1px rgba(226, 232, 240, 0.08);
-  --shadow-pop: 0 16px 36px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(226, 232, 240, 0.12);
-  --c-backdrop: rgba(8, 12, 18, 0.56);
+  --shadow-pop: 0 20px 44px rgba(0, 0, 0, 0.50), 0 0 0 1px rgba(226, 232, 240, 0.12);
+  --c-backdrop: rgba(6, 10, 16, 0.62);
   color-scheme: dark;
 }
 
@@ -106,41 +108,50 @@ body {
   background: var(--c-surface);
   border-radius: 12px;
   box-shadow: var(--shadow-pop);
-  animation: popIn 160ms cubic-bezier(0.16, 1, 0.3, 1);
   transform-origin: top center;
+  will-change: opacity, translate, scale;
+  contain: layout style;
 }
 
-/* Global Micro-Motion System */
+@media (prefers-reduced-motion: no-preference) {
+  .pop-panel {
+    animation: popIn 140ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+}
+
+/* Global Micro-Motion System (Compositor-Only Properties) */
 @keyframes popIn {
   from {
     opacity: 0;
-    transform: translateY(-4px) scale(0.985);
+    translate: 0 -4px;
+    scale: 0.985;
   }
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    translate: 0 0;
+    scale: 1;
   }
 }
 
 @keyframes fadeSlideUp {
   from {
     opacity: 0;
-    transform: translateY(8px);
+    transform: translate3d(0, 6px, 0);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: translate3d(0, 0, 0);
   }
 }
 
 @keyframes modalScaleIn {
   from {
     opacity: 0;
-    transform: scale(0.96) translateY(6px);
+    transform: translate3d(0, 6px, 0) scale(0.97);
   }
   to {
     opacity: 1;
-    transform: scale(1) translateY(0);
+    transform: translate3d(0, 0, 0) scale(1);
   }
 }
 
@@ -154,28 +165,96 @@ body {
 }
 
 .anim-page {
-  animation: fadeSlideUp 220ms cubic-bezier(0.16, 1, 0.3, 1);
+  @media (prefers-reduced-motion: no-preference) {
+    animation: fadeSlideUp 180ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
 }
 
 .anim-modal {
-  animation: modalScaleIn 200ms cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: opacity, transform;
+  @media (prefers-reduced-motion: no-preference) {
+    animation: modalScaleIn 180ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
 }
 
 .anim-backdrop {
-  animation: backdropFadeIn 180ms ease;
+  will-change: opacity;
+  @media (prefers-reduced-motion: no-preference) {
+    animation: backdropFadeIn 150ms ease-out;
+  }
+}
+
+/* GPU-Composited Modal Entry & Exit System (Zero backdrop-filter repaints) */
+.modal-root {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.modal-root[data-state="closing"] {
+  pointer-events: none;
+}
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: var(--c-backdrop);
+  opacity: 0;
+  will-change: opacity;
+  transition: opacity 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.modal-root[data-state="open"] .modal-backdrop {
+  opacity: 1;
+}
+
+.modal-root[data-state="closing"] .modal-backdrop {
+  opacity: 0;
+  transition: opacity 140ms cubic-bezier(0.4, 0, 1, 1);
+}
+
+.modal-panel {
+  position: relative;
+  z-index: 1;
+  background: var(--c-surface);
+  border-radius: var(--r-card);
+  box-shadow: var(--shadow-pop);
+  opacity: 0;
+  transform: translate3d(0, 8px, 0) scale(0.975);
+  will-change: opacity, transform;
+  contain: layout style;
+  transition:
+    opacity 190ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 190ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.modal-root[data-state="open"] .modal-panel {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+}
+
+.modal-root[data-state="closing"] .modal-panel {
+  opacity: 0;
+  transform: translate3d(0, 6px, 0) scale(0.98);
+  transition:
+    opacity 135ms cubic-bezier(0.4, 0, 1, 1),
+    transform 135ms cubic-bezier(0.4, 0, 1, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .modal-backdrop,
+  .modal-panel {
+    transform: none !important;
+    transition-duration: 90ms !important;
+  }
 }
 
 .spin-slow {
   animation: spinSlow 900ms linear infinite;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .anim-page,
-  .anim-modal,
-  .anim-backdrop,
-  .pop-panel {
-    animation: none !important;
-  }
 }
 
 /* Segmented Sliding Pill Tabs (Style 4A) */
@@ -308,14 +387,28 @@ body {
   padding: 8px 12px;
   font-size: 13px;
   outline: none;
-  transition: border-color 150ms ease, box-shadow 150ms ease, background-color 150ms ease;
+  transition: border-color 80ms ease-out, box-shadow 80ms ease-out;
 }
 .field-input:focus {
   border-color: var(--c-primary);
-  box-shadow: 0 0 0 3px var(--c-primary-soft);
+  box-shadow: 0 0 0 3px var(--c-focus-ring);
+  transition-duration: 0ms;
 }
 .field-input::placeholder {
   color: var(--c-text-3);
+}
+
+.field-trigger {
+  background: var(--c-surface);
+  border: 1px solid var(--c-hairline-strong);
+  outline: none;
+  transition: border-color 80ms ease-out, box-shadow 80ms ease-out;
+}
+.field-trigger:focus-visible,
+.field-trigger[data-open="true"] {
+  border-color: var(--c-primary);
+  box-shadow: 0 0 0 3px var(--c-focus-ring);
+  transition-duration: 0ms;
 }
 
 .data-table-wrap {
@@ -370,7 +463,9 @@ body {
   background: var(--c-hover);
 }
 
-button:focus-visible, a:focus-visible, [tabindex="0"]:focus-visible {
+button:not(.field-trigger):focus-visible,
+a:focus-visible,
+[tabindex="0"]:not(.field-trigger):focus-visible {
   outline: 2px solid var(--c-primary);
   outline-offset: 2px;
 }

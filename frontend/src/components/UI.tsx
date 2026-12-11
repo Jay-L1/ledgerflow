@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { X, Upload, Paperclip, ExternalLink } from 'lucide-react';
 import { FileItem, DocLink } from '../types';
 import { uploadFile } from '../api/client';
@@ -53,16 +54,64 @@ export const Modal: React.FC<{
   widthClass?: string;
   children: React.ReactNode;
 }> = ({ open, title, onClose, widthClass = 'max-w-lg', children }) => {
-  if (!open) return null;
-  return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 anim-backdrop"
-      style={{ background: 'var(--c-backdrop)', backdropFilter: 'blur(3px)' }}
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      <div className={`surface-card anim-modal w-full ${widthClass} max-h-[90vh] flex flex-col overflow-hidden`}>
+  const [mounted, setMounted] = useState(open);
+  const [phase, setPhase] = useState<'entering' | 'open' | 'closing'>('entering');
+  const mountedRef = useRef(open);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  useEffect(() => {
+    let raf1 = 0;
+    let raf2 = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    if (open) {
+      mountedRef.current = true;
+      setMounted(true);
+      setPhase('entering');
+      // Double rAF guarantees the browser commits initial opacity:0 before transitioning on the GPU compositor
+      raf1 = requestAnimationFrame(() => {
+        raf2 = requestAnimationFrame(() => {
+          setPhase('open');
+        });
+      });
+    } else if (mountedRef.current) {
+      setPhase('closing');
+      timer = setTimeout(() => {
+        mountedRef.current = false;
+        setMounted(false);
+      }, 155);
+    }
+
+    return () => {
+      if (raf1) cancelAnimationFrame(raf1);
+      if (raf2) cancelAnimationFrame(raf2);
+      if (timer) clearTimeout(timer);
+    };
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !e.defaultPrevented) {
+        onCloseRef.current();
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [open]);
+
+  if (!mounted) return null;
+
+  return createPortal(
+    <div className="modal-root" data-state={phase} role="dialog" aria-modal="true" aria-label={title}>
+      <div
+        className="modal-backdrop"
+        onMouseDown={() => onClose()}
+      />
+      <div
+        className={`modal-panel w-full ${widthClass} max-h-[90vh] flex flex-col overflow-hidden`}
+      >
         <div
           className="px-6 py-4 flex items-center justify-between border-b shrink-0"
           style={{ borderColor: 'var(--c-hairline)' }}
@@ -82,7 +131,8 @@ export const Modal: React.FC<{
         </div>
         <div className="p-6 overflow-y-auto">{children}</div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };
 

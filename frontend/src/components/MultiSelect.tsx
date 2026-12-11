@@ -93,7 +93,10 @@ export const MultiSelect: React.FC<MultiSelectProps> = ({
       setOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setOpen(false);
+      }
     };
     const onScrollOrResize = () => updatePos();
     document.addEventListener('mousedown', onDocDown);
@@ -114,6 +117,7 @@ export const MultiSelect: React.FC<MultiSelectProps> = ({
         ref={triggerRef}
         role="button"
         tabIndex={disabled ? -1 : 0}
+        data-open={open ? 'true' : undefined}
         onClick={() => !disabled && setOpen((v) => !v)}
         onKeyDown={(e) => {
           if (!disabled && (e.key === 'Enter' || e.key === ' ')) {
@@ -121,14 +125,9 @@ export const MultiSelect: React.FC<MultiSelectProps> = ({
             setOpen((v) => !v);
           }
         }}
-        className={`min-h-[38px] px-2.5 py-1.5 rounded-[10px] flex items-center justify-between gap-2 cursor-pointer transition-all ${
+        className={`field-trigger min-h-[38px] px-2.5 py-1.5 rounded-[10px] flex items-center justify-between gap-2 cursor-pointer ${
           disabled ? 'opacity-50 pointer-events-none' : ''
         }`}
-        style={{
-          background: 'var(--c-surface)',
-          border: `1px solid ${open ? 'var(--c-primary)' : 'var(--c-hairline-strong)'}`,
-          boxShadow: open ? '0 0 0 3px var(--c-primary-soft)' : 'none',
-        }}
       >
         <div className="flex flex-wrap items-center gap-1.5 min-w-0">
           {chosen.length === 0 ? (

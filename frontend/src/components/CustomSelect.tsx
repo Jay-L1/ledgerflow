@@ -90,8 +90,9 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
       setQuery('');
       return;
     }
+    let rafId = 0;
     if (showSearch) {
-      setTimeout(() => inputRef.current?.focus(), 20);
+      rafId = requestAnimationFrame(() => inputRef.current?.focus({ preventScroll: true }));
     }
     const onDocDown = (e: MouseEvent) => {
       const target = e.target as Node;
@@ -99,7 +100,10 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
       setOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setOpen(false);
+      }
     };
     const onScrollOrResize = () => updatePos();
 
@@ -108,6 +112,7 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
     window.addEventListener('resize', onScrollOrResize);
     window.addEventListener('scroll', onScrollOrResize, true);
     return () => {
+      if (rafId) cancelAnimationFrame(rafId);
       document.removeEventListener('mousedown', onDocDown);
       document.removeEventListener('keydown', onKey);
       window.removeEventListener('resize', onScrollOrResize);
@@ -123,13 +128,11 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
         ref={triggerRef}
         type="button"
         disabled={disabled}
+        data-open={open ? 'true' : undefined}
         onClick={() => !disabled && setOpen((v) => !v)}
-        className={`w-full ${padCls} rounded-[10px] flex items-center justify-between gap-2 text-left cursor-pointer transition-all disabled:opacity-50 disabled:cursor-not-allowed ${className}`}
+        className={`field-trigger w-full ${padCls} rounded-[10px] flex items-center justify-between gap-2 text-left cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${className}`}
         style={{
-          background: 'var(--c-surface)',
           color: selected ? 'var(--c-text)' : 'var(--c-text-3)',
-          border: `1px solid ${open ? 'var(--c-primary)' : 'var(--c-hairline-strong)'}`,
-          boxShadow: open ? '0 0 0 3px var(--c-primary-soft)' : 'none',
         }}
       >
         <span className="truncate">{selected ? selected.label : placeholder}</span>
