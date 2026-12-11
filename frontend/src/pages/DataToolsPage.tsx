@@ -48,10 +48,6 @@ export const DataToolsPage: React.FC = () => {
 
   return (
     <div className="space-y-4">
-      <h1 className="text-xl font-semibold tracking-tight" style={{ color: 'var(--c-text)' }}>
-        历史导入与报表导出
-      </h1>
-
       {/* Export Center */}
       <div className="surface-card p-5 space-y-4">
         <h2 className="text-[15px] font-medium">标准 Excel 报表导出</h2>

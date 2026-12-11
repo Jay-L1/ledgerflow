@@ -129,12 +129,29 @@ export const CommissionsPage: React.FC = () => {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <h1 className="text-xl font-semibold tracking-tight" style={{ color: 'var(--c-text)' }}>
-          提成结算
-        </h1>
+      {/* Style 4A Sliding Segmented Tabs + Group Filter + Export (V2 Rules #8 & #9) */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <SegmentedTabs value={tab} onChange={setTab} items={tabItems} />
+
         {canViewAll && (
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {tab !== 'my' && (
+              <div className="w-44">
+                <CustomSelect
+                  size="sm"
+                  value={deptFilter}
+                  searchable={false}
+                  onChange={setDeptFilter}
+                  options={[
+                    { value: 'all', label: '全部业务小组' },
+                    ...(meta?.departments || []).map((d: any) => ({
+                      value: String(d.id),
+                      label: d.name,
+                    })),
+                  ]}
+                />
+              </div>
+            )}
             <a href="/api/excel/export/commissions_monthly" className="btn-ghost">
               <Download size={14} strokeWidth={1.5} />
               <span>导出月度组员表</span>
@@ -143,29 +160,6 @@ export const CommissionsPage: React.FC = () => {
               <Download size={14} strokeWidth={1.5} />
               <span>导出季度组长表</span>
             </a>
-          </div>
-        )}
-      </div>
-
-      {/* Style 4A Sliding Segmented Tabs + Group Filter (V2 Rules #8 & #9) */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <SegmentedTabs value={tab} onChange={setTab} items={tabItems} />
-
-        {canViewAll && tab !== 'my' && (
-          <div className="w-48">
-            <CustomSelect
-              size="sm"
-              value={deptFilter}
-              searchable={false}
-              onChange={setDeptFilter}
-              options={[
-                { value: 'all', label: '全部业务小组' },
-                ...(meta?.departments || []).map((d: any) => ({
-                  value: String(d.id),
-                  label: d.name,
-                })),
-              ]}
-            />
           </div>
         )}
       </div>

@@ -13,6 +13,8 @@ import {
   Bell,
   LogOut,
   Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
   X,
   KeyRound,
   CheckCheck,
@@ -33,6 +35,7 @@ export const AppShell: React.FC = () => {
   const location = useLocation();
   const qc = useQueryClient();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(true);
   const [notifOpen, setNotifOpen] = useState(false);
   const [pwOpen, setPwOpen] = useState(false);
   const [oldPw, setOldPw] = useState('');
@@ -62,18 +65,18 @@ export const AppShell: React.FC = () => {
   // Dashboard hidden for pure sales/leader; System Settings exclusively open to Admin (boss)
   const navItems = [
     { to: '/', label: '经营概览', icon: LayoutGrid, show: canViewDashboard, end: true },
-    { to: '/projects', label: '项目台账', icon: FolderKanban, show: true },
+    { to: '/projects', label: '项目列表', icon: FolderKanban, show: true },
     {
       to: '/payments',
-      label: '付款审核',
+      label: '付款',
       icon: ReceiptText,
       show: true,
       badge: pendingReview > 0 ? String(pendingReview) : '',
     },
-    { to: '/receipts', label: '回款记录', icon: Wallet, show: true },
-    { to: '/commissions', label: '提成结算', icon: Percent, show: true },
+    { to: '/receipts', label: '回款', icon: Wallet, show: true },
+    { to: '/commissions', label: '提成', icon: Percent, show: true },
     { to: '/directory', label: '客户与供应商', icon: Building2, show: true },
-    { to: '/data-tools', label: '导入与导出', icon: FileSpreadsheet, show: true },
+    { to: '/data-tools', label: '数据报表与导入', icon: FileSpreadsheet, show: true },
     {
       to: '/settings',
       label: '系统设置',
@@ -151,10 +154,14 @@ export const AppShell: React.FC = () => {
           </div>
           <button
             type="button"
-            onClick={() => setMobileOpen(false)}
-            className="lg:hidden icon-btn w-8 h-8"
+            onClick={() => {
+              setMobileOpen(false);
+              setSidebarOpen(false);
+            }}
+            className="icon-btn w-8 h-8"
             style={{ color: 'var(--c-text-3)' }}
-            aria-label="关闭菜单"
+            title="收起侧边栏"
+            aria-label="收起侧边栏"
           >
             <X size={16} strokeWidth={1.5} />
           </button>
@@ -252,12 +259,18 @@ export const AppShell: React.FC = () => {
 
   return (
     <div className="min-h-screen flex transition-colors duration-200" style={{ background: 'var(--c-bg)' }}>
-      {/* Desktop Sidebar */}
+      {/* Desktop Collapsible Sidebar */}
       <aside
-        className="hidden lg:block w-56 shrink-0 sticky top-0 h-screen transition-colors duration-200"
-        style={{ background: 'var(--c-sidebar)', borderRight: '1px solid var(--c-hairline)' }}
+        className={`hidden lg:block shrink-0 sticky top-0 h-screen overflow-hidden transition-[width,opacity] duration-200 ease-out ${
+          sidebarOpen ? 'w-56 opacity-100' : 'w-0 opacity-0 pointer-events-none'
+        }`}
+        style={{
+          background: 'var(--c-sidebar)',
+          borderRight: sidebarOpen ? '1px solid var(--c-hairline)' : 'none',
+        }}
+        aria-hidden={!sidebarOpen}
       >
-        {SidebarContent}
+        <div className="w-56 h-full">{SidebarContent}</div>
       </aside>
 
       {/* Mobile Drawer */}
@@ -283,7 +296,8 @@ export const AppShell: React.FC = () => {
           className="h-14 px-4 sm:px-6 flex items-center justify-between sticky top-0 z-30 transition-colors duration-200"
           style={{ background: 'var(--c-surface)', borderBottom: '1px solid var(--c-hairline)' }}
         >
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2">
+            {/* Mobile drawer trigger */}
             <button
               type="button"
               onClick={() => setMobileOpen(true)}
@@ -293,10 +307,21 @@ export const AppShell: React.FC = () => {
             >
               <Menu size={18} strokeWidth={1.5} />
             </button>
-            <span className="text-xs" style={{ color: 'var(--c-text-3)' }}>
-              {user?.department?.name ? `${user.department.name} · ` : ''}
-              {user?.real_name}（{roleText}）
-            </span>
+            {/* Desktop sidebar collapse/expand trigger */}
+            <button
+              type="button"
+              onClick={() => setSidebarOpen((v) => !v)}
+              className="hidden lg:inline-flex icon-btn w-8 h-8"
+              style={{ color: 'var(--c-text-2)' }}
+              title={sidebarOpen ? '收起侧边栏' : '展开侧边栏'}
+              aria-label={sidebarOpen ? '收起侧边栏' : '展开侧边栏'}
+            >
+              {sidebarOpen ? (
+                <PanelLeftClose size={18} strokeWidth={1.5} />
+              ) : (
+                <PanelLeftOpen size={18} strokeWidth={1.5} />
+              )}
+            </button>
           </div>
 
           <div className="relative flex items-center gap-1.5">

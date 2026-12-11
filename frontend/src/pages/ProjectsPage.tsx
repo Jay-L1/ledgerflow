@@ -157,36 +157,31 @@ export const ProjectsPage: React.FC = () => {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <h1 className="text-xl font-semibold tracking-tight" style={{ color: 'var(--c-text)', letterSpacing: '-0.02em' }}>
-          项目台账
-        </h1>
-        <div className="flex flex-wrap items-center gap-2">
-          <div
-            className="flex items-center gap-2 px-3 py-1.5 rounded-[10px]"
-            style={{ background: 'var(--c-surface)', boxShadow: '0 0 0 1px var(--c-hairline-strong)' }}
-          >
-            <Search size={15} strokeWidth={1.5} style={{ color: 'var(--c-text-3)' }} />
-            <input
-              type="text"
-              placeholder="搜索编号、项目、客户或群名"
-              className="text-[13px] bg-transparent outline-none w-48 sm:w-56"
-              style={{ color: 'var(--c-text)' }}
-              value={kw}
-              onChange={(e) => setKw(e.target.value)}
-            />
-          </div>
-          <a href="/api/excel/export/projects" className="btn-ghost">
-            <Download size={15} strokeWidth={1.5} />
-            <span>导出 Excel</span>
-          </a>
-          {hasRole('leader', 'boss') && (
-            <button type="button" onClick={openCreateModal} className="btn-primary">
-              <Plus size={15} strokeWidth={1.75} />
-              <span>新建项目</span>
-            </button>
-          )}
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        <div
+          className="flex items-center gap-2 px-3 py-1.5 rounded-[10px]"
+          style={{ background: 'var(--c-surface)', boxShadow: '0 0 0 1px var(--c-hairline-strong)' }}
+        >
+          <Search size={15} strokeWidth={1.5} style={{ color: 'var(--c-text-3)' }} />
+          <input
+            type="text"
+            placeholder="搜索编号、项目、客户或群名"
+            className="text-[13px] bg-transparent outline-none w-48 sm:w-56"
+            style={{ color: 'var(--c-text)' }}
+            value={kw}
+            onChange={(e) => setKw(e.target.value)}
+          />
         </div>
+        <a href="/api/excel/export/projects" className="btn-ghost">
+          <Download size={15} strokeWidth={1.5} />
+          <span>导出 Excel</span>
+        </a>
+        {hasRole('leader', 'boss') && (
+          <button type="button" onClick={openCreateModal} className="btn-primary">
+            <Plus size={15} strokeWidth={1.75} />
+            <span>新建项目</span>
+          </button>
+        )}
       </div>
 
       <div className="surface-card overflow-hidden">

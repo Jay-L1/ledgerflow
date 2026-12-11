@@ -358,33 +358,27 @@ export const PaymentsPage: React.FC = () => {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <h1 className="text-xl font-semibold tracking-tight" style={{ color: 'var(--c-text)', letterSpacing: '-0.02em' }}>
-          付款审核与流水
-        </h1>
-        <div className="flex items-center gap-2">
-          <a href="/api/excel/export/payments" className="btn-ghost">
-            <Download size={15} strokeWidth={1.5} />
-            <span>导出明细</span>
-          </a>
-        </div>
+      {/* Style 4A Sliding Segmented Tabs + Export */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <SegmentedTabs
+          value={statusTab}
+          onChange={(next) => {
+            setStatusTab(next);
+            setSelectedId(null);
+          }}
+          items={[
+            { key: 'pending_review', label: '待审核', count: counts.pending_review || 0 },
+            { key: 'pending_payment', label: '待付款', count: counts.pending_payment || 0 },
+            { key: 'draft', label: '待提交/驳回', count: counts.draft || 0 },
+            { key: 'paid', label: '已付款', count: counts.paid || 0 },
+            { key: 'all', label: '全部单据' },
+          ]}
+        />
+        <a href="/api/excel/export/payments" className="btn-ghost">
+          <Download size={15} strokeWidth={1.5} />
+          <span>导出明细</span>
+        </a>
       </div>
-
-      {/* Style 4A Sliding Segmented Tabs */}
-      <SegmentedTabs
-        value={statusTab}
-        onChange={(next) => {
-          setStatusTab(next);
-          setSelectedId(null);
-        }}
-        items={[
-          { key: 'pending_review', label: '待审核', count: counts.pending_review || 0 },
-          { key: 'pending_payment', label: '待付款', count: counts.pending_payment || 0 },
-          { key: 'draft', label: '待提交/驳回', count: counts.draft || 0 },
-          { key: 'paid', label: '已付款', count: counts.paid || 0 },
-          { key: 'all', label: '全部单据' },
-        ]}
-      />
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
         <div className="lg:col-span-7 surface-card overflow-hidden">

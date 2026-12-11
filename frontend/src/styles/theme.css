@@ -257,6 +257,7 @@ body {
   animation: spinSlow 900ms linear infinite;
 }
 
+@layer components {
 /* Segmented Sliding Pill Tabs (Style 4A) */
 .seg-track {
   position: relative;
@@ -461,6 +462,7 @@ body {
 }
 .hover-row:hover {
   background: var(--c-hover);
+}
 }
 
 button:not(.field-trigger):focus-visible,

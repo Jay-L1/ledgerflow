@@ -52,20 +52,15 @@ export const DashboardPage: React.FC = () => {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <h1 className="text-xl font-semibold tracking-tight" style={{ color: 'var(--c-text)', letterSpacing: '-0.02em' }}>
-          经营概览
-        </h1>
-        <div className="flex items-center gap-2">
-          <button type="button" onClick={() => navigate('/projects')} className="btn-ghost">
-            <FolderKanban size={15} strokeWidth={1.5} />
-            <span>项目台账</span>
-          </button>
-          <button type="button" onClick={() => navigate('/payments')} className="btn-primary">
-            <ReceiptText size={15} strokeWidth={1.5} />
-            <span>待审核 ({kpi.pending_review})</span>
-          </button>
-        </div>
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        <button type="button" onClick={() => navigate('/projects')} className="btn-ghost">
+          <FolderKanban size={15} strokeWidth={1.5} />
+          <span>项目列表</span>
+        </button>
+        <button type="button" onClick={() => navigate('/payments')} className="btn-primary">
+          <ReceiptText size={15} strokeWidth={1.5} />
+          <span>待审核 ({kpi.pending_review})</span>
+        </button>
       </div>
 
       {/* Row 1: Project Count KPIs */}

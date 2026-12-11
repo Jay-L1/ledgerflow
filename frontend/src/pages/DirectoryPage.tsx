@@ -67,10 +67,15 @@ export const DirectoryPage: React.FC = () => {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <h1 className="text-xl font-semibold tracking-tight" style={{ color: 'var(--c-text)' }}>
-          客户与常用供应商
-        </h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <SegmentedTabs
+          value={tab}
+          onChange={setTab}
+          items={[
+            { key: 'customers', label: '客户档案', count: (custData?.items || []).length },
+            { key: 'suppliers', label: '常用供应商库', count: (supData?.items || []).length },
+          ]}
+        />
         {canEdit && (
           <button
             type="button"
@@ -97,15 +102,6 @@ export const DirectoryPage: React.FC = () => {
           </button>
         )}
       </div>
-
-      <SegmentedTabs
-        value={tab}
-        onChange={setTab}
-        items={[
-          { key: 'customers', label: '客户档案', count: (custData?.items || []).length },
-          { key: 'suppliers', label: '常用供应商库', count: (supData?.items || []).length },
-        ]}
-      />
 
       {tab === 'customers' ? (
         <div className="surface-card overflow-hidden">

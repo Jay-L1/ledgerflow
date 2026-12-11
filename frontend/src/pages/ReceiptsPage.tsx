@@ -69,40 +69,33 @@ export const ReceiptsPage: React.FC = () => {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight" style={{ color: 'var(--c-text)' }}>
-            回款记录
-          </h1>
-        </div>
-        <div className="flex items-center gap-2">
-          <a href="/api/excel/export/receipts" className="btn-ghost">
-            <Download size={15} strokeWidth={1.5} />
-            <span>导出 Excel</span>
-          </a>
-          {hasRole('finance', 'boss') && (
-            <button
-              type="button"
-              onClick={() => {
-                setErr('');
-                setFiles([]);
-                setForm((f) => ({
-                  ...f,
-                  project_id: projData?.items?.[0]?.id || 0,
-                  amount: '',
-                  invoice_status: 'unbilled',
-                  invoice_no: '',
-                  remark: '',
-                }));
-                setOpen(true);
-              }}
-              className="btn-primary"
-            >
-              <Plus size={15} strokeWidth={1.75} />
-              <span>新增回款</span>
-            </button>
-          )}
-        </div>
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        <a href="/api/excel/export/receipts" className="btn-ghost">
+          <Download size={15} strokeWidth={1.5} />
+          <span>导出 Excel</span>
+        </a>
+        {hasRole('finance', 'boss') && (
+          <button
+            type="button"
+            onClick={() => {
+              setErr('');
+              setFiles([]);
+              setForm((f) => ({
+                ...f,
+                project_id: projData?.items?.[0]?.id || 0,
+                amount: '',
+                invoice_status: 'unbilled',
+                invoice_no: '',
+                remark: '',
+              }));
+              setOpen(true);
+            }}
+            className="btn-primary"
+          >
+            <Plus size={15} strokeWidth={1.75} />
+            <span>新增回款</span>
+          </button>
+        )}
       </div>
 
       <div className="surface-card overflow-hidden">

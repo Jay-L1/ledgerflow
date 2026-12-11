@@ -82,10 +82,6 @@ export const SettingsPage: React.FC = () => {
 
   return (
     <div className="space-y-4">
-      <h1 className="text-xl font-semibold tracking-tight" style={{ color: 'var(--c-text)' }}>
-        系统设置与费率配置
-      </h1>
-
       <SegmentedTabs
         value={tab}
         onChange={(next) => {
