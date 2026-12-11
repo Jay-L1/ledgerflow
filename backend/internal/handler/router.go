@@ -3,20 +3,29 @@ package handler
 import (
 	"net/http"
 
+	"github.com/Jay-L1/ledgerflow/backend/internal/auth"
 	"github.com/Jay-L1/ledgerflow/backend/internal/config"
 	"github.com/Jay-L1/ledgerflow/backend/internal/domain"
 	"github.com/Jay-L1/ledgerflow/backend/internal/middleware"
+	"github.com/Jay-L1/ledgerflow/backend/internal/storage"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 )
 
 type Server struct {
-	DB  *gorm.DB
-	Cfg *config.Config
+	DB      *gorm.DB
+	Cfg     *config.Config
+	Tokens  auth.TokenStore
+	Storage storage.Provider
 }
 
-func NewServer(gdb *gorm.DB, cfg *config.Config) *Server {
-	return &Server{DB: gdb, Cfg: cfg}
+func NewServer(gdb *gorm.DB, cfg *config.Config, tokens auth.TokenStore, store storage.Provider) *Server {
+	return &Server{
+		DB:      gdb,
+		Cfg:     cfg,
+		Tokens:  tokens,
+		Storage: store,
+	}
 }
 
 func (s *Server) Router() *gin.Engine {
@@ -31,15 +40,19 @@ func (s *Server) Router() *gin.Engine {
 	r.Use(middleware.CORS(s.Cfg.CORSOrigin))
 
 	r.GET("/api/health", func(c *gin.Context) {
-		c.JSON(http.StatusOK, gin.H{"status": "ok", "service": "ledgerflow-api"})
+		storageName := "unknown"
+		if s.Storage != nil {
+			storageName = s.Storage.Name()
+		}
+		c.JSON(http.StatusOK, gin.H{"status": "ok", "service": "ledgerflow-api", "storage": storageName})
 	})
 
 	// Public Auth
 	r.POST("/api/auth/login", s.Login)
 	r.POST("/api/auth/logout", s.Logout)
 
-	// Authenticated routes
-	api := r.Group("/api", middleware.AuthRequired(s.DB, s.Cfg.JWTSecret))
+	// Authenticated routes (Plan 3: JWT + Redis whitelist)
+	api := r.Group("/api", middleware.AuthRequired(s.DB, s.Cfg.JWTSecret, s.Tokens))
 	{
 		api.GET("/auth/me", s.Me)
 		api.POST("/auth/password", s.ChangePassword)
@@ -49,7 +62,7 @@ func (s *Server) Router() *gin.Engine {
 		api.POST("/notifications/:id/read", s.MarkNotificationRead)
 		api.POST("/notifications/read-all", s.MarkAllNotificationsRead)
 
-		// Files (authenticated upload & download)
+		// Files (Aliyun OSS direct upload & short-lived signed URL access)
 		api.POST("/files/upload", s.UploadFile)
 		api.GET("/files/:uuid", s.DownloadFile)
 
@@ -93,7 +106,7 @@ func (s *Server) Router() *gin.Engine {
 		api.DELETE("/receipts/:id", middleware.RequireRoles(domain.RoleFinance, domain.RoleBoss), s.DeleteReceipt)
 
 		// Commissions
-		api.GET("/commissions/my", s.MyCommissions)
+		api.GET("/commissions/my", middleware.RequireRoles(domain.RoleSales, domain.RoleLeader), s.MyCommissions)
 		api.GET("/commissions/batches", middleware.RequireRoles(domain.RoleHR, domain.RoleFinance, domain.RoleBoss), s.ListCommissionBatches)
 		api.POST("/commissions/batches/generate", middleware.RequireRoles(domain.RoleHR, domain.RoleBoss), s.GenerateCommissionBatch)
 		api.POST("/commissions/batches/:id/adjustments", middleware.RequireRoles(domain.RoleHR, domain.RoleBoss), s.AddCommissionAdjustment)
@@ -114,34 +127,37 @@ func (s *Server) Router() *gin.Engine {
 		api.POST("/excel/import", middleware.RequireRoles(domain.RoleFinance, domain.RoleBoss), s.ImportLedgerExcel)
 		api.GET("/excel/export/:type", s.ExportExcel)
 
-		// Settings & Admin
-		api.GET("/settings/departments", s.ListDepartments)
-		api.POST("/settings/departments", middleware.RequireRoles(domain.RoleBoss), s.CreateDepartment)
-		api.PUT("/settings/departments/:id", middleware.RequireRoles(domain.RoleBoss), s.UpdateDepartment)
+		// Settings & Admin — exclusively restricted to Boss (Admin) per V2 rule #11
+		settings := api.Group("/settings", middleware.RequireRoles(domain.RoleBoss))
+		{
+			settings.GET("/departments", s.ListDepartments)
+			settings.POST("/departments", s.CreateDepartment)
+			settings.PUT("/departments/:id", s.UpdateDepartment)
 
-		api.GET("/settings/users", middleware.RequireRoles(domain.RoleHR, domain.RoleBoss, domain.RoleFinance, domain.RoleLeader), s.ListUsers)
-		api.POST("/settings/users", middleware.RequireRoles(domain.RoleBoss), s.CreateUser)
-		api.PUT("/settings/users/:id", middleware.RequireRoles(domain.RoleHR, domain.RoleBoss), s.UpdateUser)
-		api.POST("/settings/users/:id/reset-password", middleware.RequireRoles(domain.RoleBoss), s.ResetUserPassword)
+			settings.GET("/users", s.ListUsers)
+			settings.POST("/users", s.CreateUser)
+			settings.PUT("/users/:id", s.UpdateUser)
+			settings.POST("/users/:id/reset-password", s.ResetUserPassword)
 
-		api.GET("/settings/channels", s.ListChannels)
-		api.POST("/settings/channels", middleware.RequireRoles(domain.RoleBoss, domain.RoleFinance), s.CreateChannel)
-		api.PUT("/settings/channels/:id", middleware.RequireRoles(domain.RoleBoss, domain.RoleFinance), s.UpdateChannel)
+			settings.GET("/channels", s.ListChannels)
+			settings.POST("/channels", s.CreateChannel)
+			settings.PUT("/channels/:id", s.UpdateChannel)
 
-		api.GET("/settings/tax-rules", s.ListTaxRules)
-		api.POST("/settings/tax-rules", middleware.RequireRoles(domain.RoleBoss, domain.RoleFinance), s.CreateTaxRule)
-		api.PUT("/settings/tax-rules/:id", middleware.RequireRoles(domain.RoleBoss, domain.RoleFinance), s.UpdateTaxRule)
-		api.DELETE("/settings/tax-rules/:id", middleware.RequireRoles(domain.RoleBoss, domain.RoleFinance), s.DeleteTaxRule)
+			settings.GET("/tax-rules", s.ListTaxRules)
+			settings.POST("/tax-rules", s.CreateTaxRule)
+			settings.PUT("/tax-rules/:id", s.UpdateTaxRule)
+			settings.DELETE("/tax-rules/:id", s.DeleteTaxRule)
 
-		api.GET("/settings/receipt-methods", s.ListReceiptMethods)
-		api.POST("/settings/receipt-methods", middleware.RequireRoles(domain.RoleBoss, domain.RoleFinance), s.CreateReceiptMethod)
-		api.PUT("/settings/receipt-methods/:id", middleware.RequireRoles(domain.RoleBoss, domain.RoleFinance), s.UpdateReceiptMethod)
+			settings.GET("/receipt-methods", s.ListReceiptMethods)
+			settings.POST("/receipt-methods", s.CreateReceiptMethod)
+			settings.PUT("/receipt-methods/:id", s.UpdateReceiptMethod)
 
-		api.GET("/settings/webhooks", middleware.RequireRoles(domain.RoleBoss), s.ListWebhooks)
-		api.POST("/settings/webhooks", middleware.RequireRoles(domain.RoleBoss), s.SaveWebhook)
-		api.POST("/settings/webhooks/:id/test", middleware.RequireRoles(domain.RoleBoss), s.TestWebhook)
+			settings.GET("/webhooks", s.ListWebhooks)
+			settings.POST("/webhooks", s.SaveWebhook)
+			settings.POST("/webhooks/:id/test", s.TestWebhook)
 
-		api.GET("/settings/audit-logs", middleware.RequireRoles(domain.RoleBoss, domain.RoleFinance, domain.RoleHR), s.ListAuditLogs)
+			settings.GET("/audit-logs", s.ListAuditLogs)
+		}
 	}
 
 	return r

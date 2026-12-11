@@ -5,6 +5,8 @@ import { apiFetch, fmtMoney } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { Customer, Supplier } from '../types';
 import { Modal } from '../components/UI';
+import { CustomSelect } from '../components/CustomSelect';
+import { SegmentedTabs } from '../components/SegmentedTabs';
 
 export const DirectoryPage: React.FC = () => {
   const { hasRole } = useAuth();
@@ -96,36 +98,14 @@ export const DirectoryPage: React.FC = () => {
         )}
       </div>
 
-      <div className="flex items-center gap-1.5" role="tablist">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === 'customers'}
-          onClick={() => setTab('customers')}
-          className="px-3.5 py-1.5 rounded-full text-xs font-medium cursor-pointer"
-          style={{
-            background: tab === 'customers' ? 'var(--c-primary-soft)' : 'var(--c-surface)',
-            color: tab === 'customers' ? 'var(--c-primary)' : 'var(--c-text-2)',
-            boxShadow: tab === 'customers' ? 'none' : '0 0 0 1px var(--c-hairline)',
-          }}
-        >
-          客户档案 ({(custData?.items || []).length})
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === 'suppliers'}
-          onClick={() => setTab('suppliers')}
-          className="px-3.5 py-1.5 rounded-full text-xs font-medium cursor-pointer"
-          style={{
-            background: tab === 'suppliers' ? 'var(--c-primary-soft)' : 'var(--c-surface)',
-            color: tab === 'suppliers' ? 'var(--c-primary)' : 'var(--c-text-2)',
-            boxShadow: tab === 'suppliers' ? 'none' : '0 0 0 1px var(--c-hairline)',
-          }}
-        >
-          常用供应商库 ({(supData?.items || []).length})
-        </button>
-      </div>
+      <SegmentedTabs
+        value={tab}
+        onChange={setTab}
+        items={[
+          { key: 'customers', label: '客户档案', count: (custData?.items || []).length },
+          { key: 'suppliers', label: '常用供应商库', count: (supData?.items || []).length },
+        ]}
+      />
 
       {tab === 'customers' ? (
         <div className="surface-card overflow-hidden">
@@ -223,12 +203,18 @@ export const DirectoryPage: React.FC = () => {
           </div>
           <div>
             <label className="block text-xs mb-1.5" style={{ color: 'var(--c-text-2)' }}>默认付款渠道</label>
-            <select className="field-input" value={supForm.default_channel_id} onChange={(e) => setSupForm({ ...supForm, default_channel_id: Number(e.target.value) })}>
-              <option value={0}>不指定</option>
-              {(meta?.channels || []).map((ch: any) => (
-                <option key={ch.id} value={ch.id}>{ch.name}</option>
-              ))}
-            </select>
+            <CustomSelect
+              value={String(supForm.default_channel_id)}
+              searchable={false}
+              onChange={(v) => setSupForm({ ...supForm, default_channel_id: Number(v) })}
+              options={[
+                { value: '0', label: '不指定' },
+                ...(meta?.channels || []).map((ch: any) => ({
+                  value: String(ch.id),
+                  label: ch.name,
+                })),
+              ]}
+            />
           </div>
           <div>
             <label className="block text-xs mb-1.5" style={{ color: 'var(--c-text-2)' }}>常用收款账号 / 开户行</label>

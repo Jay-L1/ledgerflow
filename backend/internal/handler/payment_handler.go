@@ -30,6 +30,7 @@ func (s *Server) ListPayments(c *gin.Context) {
 
 	q := s.DB.Model(&model.PaymentRequest{}).
 		Preload("Project.Customer").
+		Preload("PaymentAccount").
 		Preload("Applicant").
 		Preload("ApprovalLogs.Operator")
 

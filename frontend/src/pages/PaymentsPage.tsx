@@ -1,19 +1,25 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ExternalLink, Paperclip, Download } from 'lucide-react';
+import { ExternalLink, Paperclip, Download, Eye } from 'lucide-react';
 import { apiFetch, fmtMoney, fmtPercent, fmtDate, parseJSON } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { PaymentRequest, FileItem, DocLink } from '../types';
 import { Modal, MoneyDisplay, StatusPill, FileUploader, PAYMENT_STATUS_META } from '../components/UI';
+import { DatePicker } from '../components/DatePicker';
+import { SegmentedTabs } from '../components/SegmentedTabs';
+import { PaymentVoucherModal } from '../components/PaymentVoucherModal';
 
 export const PaymentsPage: React.FC = () => {
   const { hasRole, user } = useAuth();
   const navigate = useNavigate();
   const qc = useQueryClient();
 
-  const [statusTab, setStatusTab] = useState<string>(hasRole('finance', 'boss') ? 'pending_review' : 'all');
+  const [statusTab, setStatusTab] = useState<'pending_review' | 'pending_payment' | 'draft' | 'paid' | 'all'>(
+    hasRole('finance', 'boss') ? 'pending_review' : 'all'
+  );
   const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [voucherInspect, setVoucherInspect] = useState<PaymentRequest | null>(null);
   const [rejectModal, setRejectModal] = useState(false);
   const [rejectReason, setRejectReason] = useState('');
   const [paidModal, setPaidModal] = useState(false);
@@ -68,7 +74,7 @@ export const PaymentsPage: React.FC = () => {
       <div className="surface-card p-5 flex flex-col justify-between gap-5">
         <div className="space-y-5">
           <div className="flex items-start justify-between gap-3">
-            <div>
+            <div className="min-w-0">
               <div className="text-xs mono" style={{ color: 'var(--c-text-3)' }}>
                 {cur.request_no}
               </div>
@@ -84,7 +90,18 @@ export const PaymentsPage: React.FC = () => {
                 {cur.project?.customer?.name || '—'} · {cur.project?.project_code}
               </div>
             </div>
-            <StatusPill label={st.label} tone={st.tone} />
+            <div className="flex flex-col items-end gap-1.5 shrink-0">
+              <StatusPill label={st.label} tone={st.tone} />
+              <button
+                type="button"
+                onClick={() => setVoucherInspect(cur)}
+                className="inline-flex items-center gap-1 text-xs cursor-pointer hover:underline"
+                style={{ color: 'var(--c-primary)' }}
+              >
+                <Eye size={13} strokeWidth={1.5} />
+                <span>查看单笔凭证明细</span>
+              </button>
+            </div>
           </div>
 
           <div className="p-4 rounded-[12px] grid grid-cols-2 gap-4" style={{ background: 'var(--c-elevated)' }}>
@@ -123,12 +140,20 @@ export const PaymentsPage: React.FC = () => {
               <dt style={{ color: 'var(--c-text-3)' }}>付款渠道</dt>
               <dd className="font-medium mt-1 text-[13px]">{cur.channel_name_snapshot}</dd>
             </div>
-            {cur.account_info_snapshot && (
+            {(cur.payment_account?.bank_name || cur.account_info_snapshot) && (
               <div className="col-span-2">
                 <dt style={{ color: 'var(--c-text-3)' }}>收款账户信息</dt>
-                <dd className="mt-1 text-[13px]" style={{ color: 'var(--c-text-2)' }}>
-                  {cur.account_info_snapshot}
-                </dd>
+                {cur.payment_account?.bank_name || cur.payment_account?.bank_account_no ? (
+                  <dd className="mt-1 space-y-0.5 text-xs" style={{ color: 'var(--c-text-2)' }}>
+                    <div>收款人全称：{cur.payment_account.payee_name}</div>
+                    <div>开户行：{cur.payment_account.bank_name}</div>
+                    <div className="mono">银行账号：{cur.payment_account.bank_account_no}</div>
+                  </dd>
+                ) : (
+                  <dd className="mt-1 text-[13px]" style={{ color: 'var(--c-text-2)' }}>
+                    {cur.account_info_snapshot}
+                  </dd>
+                )}
               </div>
             )}
             <div className="col-span-2">
@@ -144,7 +169,7 @@ export const PaymentsPage: React.FC = () => {
 
             {(docLinks.length > 0 || applyFiles.length > 0) && (
               <div className="col-span-2 space-y-1.5">
-                <dt style={{ color: 'var(--c-text-3)' }}>关联文档与附件</dt>
+                <dt style={{ color: 'var(--c-text-3)' }}>关联文档与申请附件</dt>
                 {docLinks.map((l, idx) => (
                   <a
                     key={idx}
@@ -159,17 +184,21 @@ export const PaymentsPage: React.FC = () => {
                   </a>
                 ))}
                 {applyFiles.map((f, idx) => (
-                  <a
+                  <button
                     key={idx}
-                    href={f.url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="px-3 py-2 rounded-[10px] flex items-center gap-2 text-xs hover:underline"
+                    type="button"
+                    onClick={() => setVoucherInspect(cur)}
+                    className="w-full px-3 py-2 rounded-[10px] flex items-center justify-between gap-2 text-xs cursor-pointer hover-row"
                     style={{ background: 'var(--c-elevated)', color: 'var(--c-text-2)' }}
                   >
-                    <Paperclip size={13} strokeWidth={1.5} />
-                    <span className="truncate">{f.original_name}</span>
-                  </a>
+                    <span className="inline-flex items-center gap-2 truncate">
+                      <Paperclip size={13} strokeWidth={1.5} />
+                      <span className="truncate">{f.original_name}</span>
+                    </span>
+                    <span className="text-[11px] shrink-0" style={{ color: 'var(--c-primary)' }}>
+                      预览
+                    </span>
+                  </button>
                 ))}
               </div>
             )}
@@ -178,17 +207,19 @@ export const PaymentsPage: React.FC = () => {
               <div className="col-span-2 space-y-1.5">
                 <dt style={{ color: 'var(--c-text-3)' }}>财务付款凭证（实付日期：{fmtDate(cur.paid_date)}）</dt>
                 {voucherFiles.map((f, idx) => (
-                  <a
+                  <button
                     key={idx}
-                    href={f.url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="px-3 py-2 rounded-[10px] flex items-center gap-2 text-xs hover:underline"
+                    type="button"
+                    onClick={() => setVoucherInspect(cur)}
+                    className="w-full px-3 py-2 rounded-[10px] flex items-center justify-between gap-2 text-xs cursor-pointer"
                     style={{ background: 'var(--c-pos-soft)', color: 'var(--c-pos)' }}
                   >
-                    <Paperclip size={13} strokeWidth={1.5} />
-                    <span className="truncate">{f.original_name}</span>
-                  </a>
+                    <span className="inline-flex items-center gap-2 truncate">
+                      <Paperclip size={13} strokeWidth={1.5} />
+                      <span className="truncate">{f.original_name}</span>
+                    </span>
+                    <span className="text-[11px] shrink-0 underline">查看凭证</span>
+                  </button>
                 ))}
               </div>
             )}
@@ -205,7 +236,7 @@ export const PaymentsPage: React.FC = () => {
               </div>
               <div className="w-full h-1.5 rounded-full overflow-hidden" style={{ background: 'var(--c-elevated)' }}>
                 <div
-                  className="h-full rounded-full"
+                  className="h-full rounded-full transition-all duration-300"
                   style={{
                     width: `${Math.min(100, ratio)}%`,
                     background: ratio > 80 ? 'var(--c-neg)' : 'var(--c-primary)',
@@ -310,9 +341,15 @@ export const PaymentsPage: React.FC = () => {
             </>
           )}
           {cur.status === 'paid' && (
-            <div className="w-full text-center py-2.5 text-xs font-medium rounded-[10px]" style={{ background: 'var(--c-pos-soft)', color: 'var(--c-pos)' }}>
-              已付款并计入项目成本
-            </div>
+            <button
+              type="button"
+              onClick={() => setVoucherInspect(cur)}
+              className="w-full py-2.5 text-xs font-medium rounded-[10px] inline-flex items-center justify-center gap-1.5 cursor-pointer transition-opacity hover:opacity-85"
+              style={{ background: 'var(--c-pos-soft)', color: 'var(--c-pos)' }}
+            >
+              <Eye size={14} strokeWidth={1.6} />
+              <span>已付款计入成本 · 点击查看单笔凭证明细</span>
+            </button>
           )}
         </div>
       </div>
@@ -333,35 +370,21 @@ export const PaymentsPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Status Filter Pills */}
-      <div className="flex flex-wrap items-center gap-1.5" role="tablist">
-        {[
-          { id: 'pending_review', label: `待审核 ${counts.pending_review || 0}` },
-          { id: 'pending_payment', label: `待付款 ${counts.pending_payment || 0}` },
-          { id: 'draft', label: `待提交/驳回 ${counts.draft || 0}` },
-          { id: 'paid', label: `已付款 ${counts.paid || 0}` },
-          { id: 'all', label: '全部单据' },
-        ].map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            role="tab"
-            aria-selected={statusTab === t.id}
-            onClick={() => {
-              setStatusTab(t.id);
-              setSelectedId(null);
-            }}
-            className="px-3.5 py-1.5 rounded-full text-xs font-medium num cursor-pointer transition-colors"
-            style={{
-              background: statusTab === t.id ? 'var(--c-primary-soft)' : 'var(--c-surface)',
-              color: statusTab === t.id ? 'var(--c-primary)' : 'var(--c-text-2)',
-              boxShadow: statusTab === t.id ? 'none' : '0 0 0 1px var(--c-hairline)',
-            }}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
+      {/* Style 4A Sliding Segmented Tabs */}
+      <SegmentedTabs
+        value={statusTab}
+        onChange={(next) => {
+          setStatusTab(next);
+          setSelectedId(null);
+        }}
+        items={[
+          { key: 'pending_review', label: '待审核', count: counts.pending_review || 0 },
+          { key: 'pending_payment', label: '待付款', count: counts.pending_payment || 0 },
+          { key: 'draft', label: '待提交/驳回', count: counts.draft || 0 },
+          { key: 'paid', label: '已付款', count: counts.paid || 0 },
+          { key: 'all', label: '全部单据' },
+        ]}
+      />
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
         <div className="lg:col-span-7 surface-card overflow-hidden">
@@ -374,16 +397,17 @@ export const PaymentsPage: React.FC = () => {
                   <th scope="col" style={{ textAlign: 'right' }}>申请金额</th>
                   <th scope="col">申请人</th>
                   <th scope="col">状态</th>
+                  <th scope="col" style={{ textAlign: 'right' }}>凭证</th>
                 </tr>
               </thead>
               <tbody>
                 {isLoading ? (
                   <tr>
-                    <td colSpan={5} className="text-center py-10 text-xs" style={{ color: 'var(--c-text-3)' }}>加载中...</td>
+                    <td colSpan={6} className="text-center py-10 text-xs" style={{ color: 'var(--c-text-3)' }}>加载中...</td>
                   </tr>
                 ) : items.length === 0 ? (
                   <tr>
-                    <td colSpan={5} className="text-center py-10 text-xs" style={{ color: 'var(--c-text-3)' }}>当前状态暂无付款申请</td>
+                    <td colSpan={6} className="text-center py-10 text-xs" style={{ color: 'var(--c-text-3)' }}>当前状态暂无付款申请</td>
                   </tr>
                 ) : (
                   items.map((p) => {
@@ -423,6 +447,21 @@ export const PaymentsPage: React.FC = () => {
                         <td>
                           <StatusPill label={st.label} tone={st.tone} />
                         </td>
+                        <td style={{ textAlign: 'right' }}>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setSelectedId(p.id);
+                              setVoucherInspect(p);
+                            }}
+                            className="inline-flex items-center gap-1 text-xs cursor-pointer hover:underline"
+                            style={{ color: 'var(--c-primary)' }}
+                          >
+                            <Eye size={13} strokeWidth={1.5} />
+                            <span>明细</span>
+                          </button>
+                        </td>
                       </tr>
                     );
                   })
@@ -442,6 +481,9 @@ export const PaymentsPage: React.FC = () => {
           )}
         </div>
       </div>
+
+      {/* Single Payment Voucher Detail Modal (V2 Rule #7) */}
+      <PaymentVoucherModal payment={voucherInspect} onClose={() => setVoucherInspect(null)} />
 
       {/* Reject Modal */}
       <Modal open={rejectModal} title="驳回付款申请" onClose={() => setRejectModal(false)}>
@@ -502,7 +544,7 @@ export const PaymentsPage: React.FC = () => {
         >
           <div>
             <label className="block text-xs mb-1.5" style={{ color: 'var(--c-text-2)' }}>实际付款日期 *</label>
-            <input required type="date" className="field-input num" value={paidDate} onChange={(e) => setPaidDate(e.target.value)} />
+            <DatePicker value={paidDate} onChange={setPaidDate} />
           </div>
           <div>
             <label className="block text-xs mb-1.5" style={{ color: 'var(--c-text-2)' }}>付款凭证（截图或回单文件，必传）*</label>

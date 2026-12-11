@@ -157,6 +157,9 @@ type ProjectPaymentAccount struct {
 	SupplierName  string          `gorm:"size:128;not null" json:"supplier_name"`
 	ChannelID     uint            `gorm:"index;not null" json:"channel_id"`
 	Channel       *PaymentChannel `gorm:"foreignKey:ChannelID" json:"channel,omitempty"`
+	BankName      string          `gorm:"size:128" json:"bank_name"`
+	BankAccountNo string          `gorm:"size:64" json:"bank_account_no"`
+	PayeeName     string          `gorm:"size:128" json:"payee_name"`
 	AccountInfo   string          `gorm:"type:text" json:"account_info"`
 	QRAttachments string          `gorm:"type:text;default:'[]'" json:"qr_attachments"`
 	Remark        string          `gorm:"type:text" json:"remark"`

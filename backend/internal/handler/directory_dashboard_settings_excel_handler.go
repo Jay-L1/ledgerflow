@@ -502,10 +502,10 @@ func (s *Server) ExportExcel(c *gin.Context) {
 				owner = p.Owner.RealName
 			}
 			rows = append(rows, []any{
-				p.ProjectCode, p.Name, cust, dept, owner, p.ProjectDate.Format("2006-01-02"), p.Status,
+				p.ProjectCode, p.Name, cust, dept, owner, p.ProjectDate.Format("2006-01-02"), projectStatusCN(p.Status),
 				fin.Quote.InexactFloat64(), fin.PaidCost.InexactFloat64(), fin.PendingCost.InexactFloat64(),
 				fin.FlexFeeTotal.InexactFloat64(), fin.TaxTotal.InexactFloat64(), fin.HrCostTotal.InexactFloat64(),
-				fin.GrossProfit.InexactFloat64(), fin.NetProfit.InexactFloat64(), fin.ReceivedTotal.InexactFloat64(), fin.ReceiptStatus,
+				fin.GrossProfit.InexactFloat64(), fin.NetProfit.InexactFloat64(), fin.ReceivedTotal.InexactFloat64(), receiptStatusCN(fin.ReceiptStatus),
 			})
 		}
 		filename = "项目成本利润台账.xlsx"
@@ -538,7 +538,7 @@ func (s *Server) ExportExcel(c *gin.Context) {
 			}
 			rows = append(rows, []any{
 				p.RequestNo, pCode, pName, p.SupplierNameSnapshot, p.ChannelNameSnapshot, p.Purpose,
-				p.Amount.InexactFloat64(), p.FlexFeeAmount.InexactFloat64(), p.Status, app, pd,
+				p.Amount.InexactFloat64(), p.FlexFeeAmount.InexactFloat64(), paymentStatusCN(p.Status), app, pd,
 			})
 		}
 		filename = "付款明细台账.xlsx"
@@ -567,7 +567,7 @@ func (s *Server) ExportExcel(c *gin.Context) {
 			}
 			rows = append(rows, []any{
 				pCode, pName, cust, r.Amount.InexactFloat64(), r.ReceivedAt.Format("2006-01-02"),
-				r.ReceiptMethod, r.InvoiceStatus, r.InvoiceNo, r.Remark,
+				r.ReceiptMethod, invoiceStatusCN(r.InvoiceStatus), r.InvoiceNo, r.Remark,
 			})
 		}
 		filename = "回款明细台账.xlsx"
@@ -585,18 +585,21 @@ func (s *Server) ExportExcel(c *gin.Context) {
 			filename = "季度组长提成发放表.xlsx"
 		}
 		var batches []model.CommissionBatch
-		q := s.DB.Preload("Items.User").Preload("Items.Project").Where("batch_type = ?", bType)
+		q := s.DB.Preload("Items.User.Department").Preload("Items.Project").Where("batch_type = ?", bType)
 		if pk := c.Query("period_key"); pk != "" {
 			q = q.Where("period_key = ?", pk)
 		}
 		q.Order("period_key DESC").Find(&batches)
-		headers := []string{"批次号", "结算周期", "员工姓名", "项目编号", "项目名称", "类型", "基数利润", "提成比例", "应发提成", "发放状态", "发放日期", "说明"}
+		headers := []string{"批次号", "结算周期", "所属小组", "员工姓名", "项目编号", "项目名称", "类型", "基数利润", "提成比例", "应发提成", "发放状态", "发放日期", "说明"}
 		rows := make([][]any, 0)
 		for _, b := range batches {
 			for _, it := range b.Items {
-				uName, pCode, pName, pd := "", "", "", ""
+				deptName, uName, pCode, pName, pd := "未分组", "", "", "", ""
 				if it.User != nil {
 					uName = it.User.RealName
+					if it.User.Department != nil {
+						deptName = it.User.Department.Name
+					}
 				}
 				if it.Project != nil {
 					pCode, pName = it.Project.ProjectCode, it.Project.Name
@@ -605,9 +608,9 @@ func (s *Server) ExportExcel(c *gin.Context) {
 					pd = it.PayoutDate.Format("2006-01-02")
 				}
 				rows = append(rows, []any{
-					b.BatchNo, b.PeriodKey, uName, pCode, pName, it.ItemType,
+					b.BatchNo, b.PeriodKey, deptName, uName, pCode, pName, commItemTypeCN(it.ItemType),
 					it.BaseProfit.InexactFloat64(), it.Rate.Mul(domain.Hundred).StringFixed(2) + "%",
-					it.Amount.InexactFloat64(), it.PayoutStatus, pd, it.Reason,
+					it.Amount.InexactFloat64(), payoutStatusCN(it.PayoutStatus), pd, it.Reason,
 				})
 			}
 		}
@@ -712,9 +715,42 @@ func (s *Server) CreateUser(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "请完整填写用户名、至少 6 位密码、姓名与角色"})
 		return
 	}
+	// V2 Rule #10: Disallow creating admin (boss) accounts through UI/API
+	hasSales, hasLeader := false, false
+	cleanRoles := make([]string, 0, len(req.Roles))
+	seenRole := make(map[string]bool)
+	for _, rc := range req.Roles {
+		rc = strings.TrimSpace(rc)
+		if rc == "" || seenRole[rc] {
+			continue
+		}
+		if rc == domain.RoleBoss {
+			c.JSON(http.StatusForbidden, gin.H{"error": "不允许通过系统创建管理员（老板）账号，管理员账号须由技术人员在数据库中配置"})
+			return
+		}
+		seenRole[rc] = true
+		cleanRoles = append(cleanRoles, rc)
+		if rc == domain.RoleSales {
+			hasSales = true
+		}
+		if rc == domain.RoleLeader {
+			hasLeader = true
+		}
+	}
+	if len(cleanRoles) == 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "请至少分配一个有效角色"})
+		return
+	}
+
 	hash, _ := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
-	mRate, _ := decimal.NewFromString(strings.TrimSpace(req.MemberCommissionRate))
-	lRate, _ := decimal.NewFromString(strings.TrimSpace(req.LeaderCommissionRate))
+	mRate := domain.Zero
+	lRate := domain.Zero
+	if hasSales {
+		mRate, _ = decimal.NewFromString(strings.TrimSpace(req.MemberCommissionRate))
+	}
+	if hasLeader {
+		lRate, _ = decimal.NewFromString(strings.TrimSpace(req.LeaderCommissionRate))
+	}
 
 	var u model.User
 	err := s.DB.Transaction(func(tx *gorm.DB) error {
@@ -730,7 +766,7 @@ func (s *Server) CreateUser(c *gin.Context) {
 		if err := tx.Create(&u).Error; err != nil {
 			return err
 		}
-		for _, rc := range req.Roles {
+		for _, rc := range cleanRoles {
 			if err := tx.Create(&model.UserRole{UserID: u.ID, RoleCode: rc}).Error; err != nil {
 				return err
 			}
@@ -741,14 +777,14 @@ func (s *Server) CreateUser(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "创建用户失败，用户名可能已存在"})
 		return
 	}
-	service.WriteAudit(s.DB, op.ID, "user", "create", "user", u.ID, gin.H{"username": u.Username, "roles": req.Roles}, c.ClientIP())
+	service.WriteAudit(s.DB, op.ID, "user", "create", "user", u.ID, gin.H{"username": u.Username, "roles": cleanRoles}, c.ClientIP())
 	c.JSON(http.StatusCreated, gin.H{"user_id": u.ID})
 }
 
 func (s *Server) UpdateUser(c *gin.Context) {
 	op := middleware.CurrentUser(c)
 	var u model.User
-	if err := s.DB.First(&u, c.Param("id")).Error; err != nil {
+	if err := s.DB.Preload("Roles").First(&u, c.Param("id")).Error; err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "用户不存在"})
 		return
 	}
@@ -765,16 +801,61 @@ func (s *Server) UpdateUser(c *gin.Context) {
 		return
 	}
 
-	// HR can update commission rates; Boss can update everything
+	// Determine effective roles (existing or incoming)
+	wasBoss := false
+	effRoles := make(map[string]bool)
+	for _, r := range u.Roles {
+		effRoles[r.RoleCode] = true
+		if r.RoleCode == domain.RoleBoss {
+			wasBoss = true
+		}
+	}
+
+	var nextRoles []string
+	if op.HasRole(domain.RoleBoss) && req.Roles != nil {
+		effRoles = make(map[string]bool)
+		for _, rc := range *req.Roles {
+			rc = strings.TrimSpace(rc)
+			if rc == "" || effRoles[rc] {
+				continue
+			}
+			// V2 Rule #10: Cannot newly grant boss role via API
+			if rc == domain.RoleBoss && !wasBoss {
+				c.JSON(http.StatusForbidden, gin.H{"error": "不允许通过页面分配管理员（老板）角色"})
+				return
+			}
+			effRoles[rc] = true
+			nextRoles = append(nextRoles, rc)
+		}
+		if wasBoss && !effRoles[domain.RoleBoss] {
+			// Preserve existing DB-configured boss role unless modified directly in DB
+			effRoles[domain.RoleBoss] = true
+			nextRoles = append(nextRoles, domain.RoleBoss)
+		}
+		if len(nextRoles) == 0 {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "请至少保留一个有效角色"})
+			return
+		}
+	}
+
 	updates := map[string]any{}
+	// V2 Rule #2: Only store member rate for sales, leader rate for leader
 	if req.MemberCommissionRate != nil {
-		if v, err := decimal.NewFromString(strings.TrimSpace(*req.MemberCommissionRate)); err == nil {
-			updates["member_commission_rate"] = v
+		if effRoles[domain.RoleSales] {
+			if v, err := decimal.NewFromString(strings.TrimSpace(*req.MemberCommissionRate)); err == nil {
+				updates["member_commission_rate"] = v
+			}
+		} else {
+			updates["member_commission_rate"] = domain.Zero
 		}
 	}
 	if req.LeaderCommissionRate != nil {
-		if v, err := decimal.NewFromString(strings.TrimSpace(*req.LeaderCommissionRate)); err == nil {
-			updates["leader_commission_rate"] = v
+		if effRoles[domain.RoleLeader] {
+			if v, err := decimal.NewFromString(strings.TrimSpace(*req.LeaderCommissionRate)); err == nil {
+				updates["leader_commission_rate"] = v
+			}
+		} else {
+			updates["leader_commission_rate"] = domain.Zero
 		}
 	}
 	if op.HasRole(domain.RoleBoss) {
@@ -799,12 +880,18 @@ func (s *Server) UpdateUser(c *gin.Context) {
 		}
 		if op.HasRole(domain.RoleBoss) && req.Roles != nil {
 			tx.Where("user_id = ?", u.ID).Delete(&model.UserRole{})
-			for _, rc := range *req.Roles {
+			for _, rc := range nextRoles {
 				tx.Create(&model.UserRole{UserID: u.ID, RoleCode: rc})
 			}
 		}
 		return nil
 	})
+
+	// Plan 3: Immediately revoke all Redis tokens if account is disabled
+	if req.Status != nil && *req.Status != "active" && s.Tokens != nil {
+		_ = s.Tokens.RevokeAllUserTokens(c.Request.Context(), u.ID)
+	}
+
 	service.WriteAudit(s.DB, op.ID, "user", "update", "user", u.ID, updates, c.ClientIP())
 	c.JSON(http.StatusOK, gin.H{"ok": true})
 }
@@ -818,9 +905,16 @@ func (s *Server) ResetUserPassword(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "新密码至少 6 位"})
 		return
 	}
+	targetID := parseUintParam(c.Param("id"))
 	hash, _ := bcrypt.GenerateFromPassword([]byte(req.NewPassword), bcrypt.DefaultCost)
-	s.DB.Model(&model.User{}).Where("id = ?", c.Param("id")).Update("password_hash", string(hash))
-	service.WriteAudit(s.DB, op.ID, "user", "reset_password", "user", parseUintParam(c.Param("id")), gin.H{}, c.ClientIP())
+	s.DB.Model(&model.User{}).Where("id = ?", targetID).Update("password_hash", string(hash))
+
+	// Plan 3: Immediately kick all active sessions of the user whose password was reset
+	if s.Tokens != nil && targetID > 0 {
+		_ = s.Tokens.RevokeAllUserTokens(c.Request.Context(), targetID)
+	}
+
+	service.WriteAudit(s.DB, op.ID, "user", "reset_password", "user", targetID, gin.H{"revoked_all_sessions": true}, c.ClientIP())
 	c.JSON(http.StatusOK, gin.H{"ok": true})
 }
 
@@ -842,7 +936,10 @@ func (s *Server) CreateChannel(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "请填写渠道名称"})
 		return
 	}
-	rate, _ := decimal.NewFromString(strings.TrimSpace(req.FeeRate))
+	rate := domain.Zero
+	if req.IsFlexEmployment {
+		rate, _ = decimal.NewFromString(strings.TrimSpace(req.FeeRate))
+	}
 	ch := model.PaymentChannel{
 		Name: strings.TrimSpace(req.Name), FeeRate: rate, IsFlexEmployment: req.IsFlexEmployment,
 		SortOrder: req.SortOrder, Status: "active",
@@ -871,13 +968,16 @@ func (s *Server) UpdateChannel(c *gin.Context) {
 	if req.Name != nil {
 		updates["name"] = strings.TrimSpace(*req.Name)
 	}
-	if req.FeeRate != nil {
+	if req.IsFlexEmployment != nil {
+		updates["is_flex_employment"] = *req.IsFlexEmployment
+		if !*req.IsFlexEmployment {
+			updates["fee_rate"] = domain.Zero
+		}
+	}
+	if req.FeeRate != nil && (req.IsFlexEmployment == nil || *req.IsFlexEmployment) {
 		if r, err := decimal.NewFromString(strings.TrimSpace(*req.FeeRate)); err == nil {
 			updates["fee_rate"] = r
 		}
-	}
-	if req.IsFlexEmployment != nil {
-		updates["is_flex_employment"] = *req.IsFlexEmployment
 	}
 	if req.Status != nil {
 		updates["status"] = *req.Status
@@ -898,12 +998,12 @@ func (s *Server) CreateTaxRule(c *gin.Context) {
 	var req struct {
 		Name           string `json:"name" binding:"required"`
 		TaxRate        string `json:"tax_rate" binding:"required"`
-		BaseType       string `json:"base_type" binding:"required"`
+		BaseType       string `json:"base_type"`
 		ChannelIDsJSON string `json:"channel_ids_json"`
 		IsEnabled      bool   `json:"is_enabled"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "请完整填写税项名称、税率与计算基数"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "请完整填写税项名称与税率"})
 		return
 	}
 	rate, err := decimal.NewFromString(strings.TrimSpace(req.TaxRate))
@@ -911,8 +1011,9 @@ func (s *Server) CreateTaxRule(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "税率格式错误"})
 		return
 	}
+	// V2 Rule #5: Tax base is always paid cost (all_cost)
 	rule := model.TaxRule{
-		Name: strings.TrimSpace(req.Name), TaxRate: rate, BaseType: req.BaseType,
+		Name: strings.TrimSpace(req.Name), TaxRate: rate, BaseType: domain.TaxBaseAllCost,
 		ChannelIDsJSON: defaultJSON(req.ChannelIDsJSON), IsEnabled: req.IsEnabled,
 	}
 	s.DB.Create(&rule)
@@ -933,7 +1034,9 @@ func (s *Server) UpdateTaxRule(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "参数错误"})
 		return
 	}
-	updates := map[string]any{}
+	updates := map[string]any{
+		"base_type": domain.TaxBaseAllCost,
+	}
 	if req.Name != nil {
 		updates["name"] = strings.TrimSpace(*req.Name)
 	}
@@ -941,9 +1044,6 @@ func (s *Server) UpdateTaxRule(c *gin.Context) {
 		if r, err := decimal.NewFromString(strings.TrimSpace(*req.TaxRate)); err == nil {
 			updates["tax_rate"] = r
 		}
-	}
-	if req.BaseType != nil {
-		updates["base_type"] = *req.BaseType
 	}
 	if req.ChannelIDsJSON != nil {
 		updates["channel_ids_json"] = *req.ChannelIDsJSON
@@ -1057,4 +1157,82 @@ func (s *Server) ListAuditLogs(c *gin.Context) {
 	}
 	q.Find(&logs)
 	c.JSON(http.StatusOK, gin.H{"items": logs})
+}
+
+func projectStatusCN(s string) string {
+	switch s {
+	case domain.ProjectStatusActive:
+		return "执行中"
+	case domain.ProjectStatusCompleted:
+		return "已完成"
+	case domain.ProjectStatusCancelled:
+		return "已取消"
+	default:
+		return s
+	}
+}
+
+func receiptStatusCN(s string) string {
+	switch s {
+	case domain.ReceiptStatusUnpaid:
+		return "未回款"
+	case domain.ReceiptStatusPartial:
+		return "部分回款"
+	case domain.ReceiptStatusFull:
+		return "已全额回款"
+	default:
+		return s
+	}
+}
+
+func paymentStatusCN(s string) string {
+	switch s {
+	case domain.PaymentStatusDraft:
+		return "待提交"
+	case domain.PaymentStatusPendingReview:
+		return "待审核"
+	case domain.PaymentStatusPendingPayment:
+		return "待付款"
+	case domain.PaymentStatusPaid:
+		return "已付款"
+	case domain.PaymentStatusVoid:
+		return "已作废"
+	default:
+		return s
+	}
+}
+
+func invoiceStatusCN(s string) string {
+	switch s {
+	case "unbilled":
+		return "未开票"
+	case "special_vat":
+		return "已开专票"
+	case "normal_vat":
+		return "已开普票"
+	default:
+		return s
+	}
+}
+
+func commItemTypeCN(s string) string {
+	switch s {
+	case domain.CommissionItemTypeAuto:
+		return "项目自动计提"
+	case domain.CommissionItemTypeManual:
+		return "手工补扣"
+	default:
+		return s
+	}
+}
+
+func payoutStatusCN(s string) string {
+	switch s {
+	case domain.PayoutStatusUnpaid:
+		return "待发放"
+	case domain.PayoutStatusPaid:
+		return "已发放"
+	default:
+		return s
+	}
 }

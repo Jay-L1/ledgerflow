@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -10,10 +10,11 @@ import {
   Paperclip,
   CheckCircle2,
   Trash2,
+  Eye,
 } from 'lucide-react';
 import { apiFetch, fmtMoney, fmtPercent, fmtDate, parseJSON } from '../api/client';
 import { useAuth } from '../context/AuthContext';
-import { DocLink, FileItem, ProjectPaymentAccount } from '../types';
+import { DocLink, FileItem, PaymentRequest, ProjectPaymentAccount } from '../types';
 import {
   Modal,
   MoneyDisplay,
@@ -23,6 +24,13 @@ import {
   PAYMENT_STATUS_META,
   RECEIPT_STATUS_META,
 } from '../components/UI';
+import { CustomSelect } from '../components/CustomSelect';
+import { DatePicker } from '../components/DatePicker';
+import { MultiSelect } from '../components/MultiSelect';
+import { SegmentedTabs } from '../components/SegmentedTabs';
+import { PaymentVoucherModal } from '../components/PaymentVoucherModal';
+
+const isCorporateChannel = (name?: string) => Boolean(name && name.includes('对公'));
 
 export const ProjectDetailPage: React.FC = () => {
   const { id } = useParams();
@@ -31,6 +39,7 @@ export const ProjectDetailPage: React.FC = () => {
   const { hasRole, user } = useAuth();
 
   const [tab, setTab] = useState<'overview' | 'accounts' | 'payments' | 'adjustments' | 'receipts' | 'hr'>('overview');
+  const [inspectPayment, setInspectPayment] = useState<PaymentRequest | null>(null);
 
   const { data, isLoading, error } = useQuery({
     queryKey: ['project', id],
@@ -57,6 +66,9 @@ export const ProjectDetailPage: React.FC = () => {
     supplier_id: 0,
     supplier_name: '',
     channel_id: 0,
+    bank_name: '',
+    bank_account_no: '',
+    payee_name: '',
     account_info: '',
     remark: '',
     save_to_library: false,
@@ -107,9 +119,30 @@ export const ProjectDetailPage: React.FC = () => {
   const [reopenReason, setReopenReason] = useState('');
 
   const [editModal, setEditModal] = useState(false);
-  const [editForm, setEditForm] = useState({ name: '', group_chat_name: '', remark: '', member_ids: [] as number[] });
+  const [editForm, setEditForm] = useState({
+    name: '',
+    owner_id: 0,
+    group_chat_name: '',
+    remark: '',
+    member_ids: [] as number[],
+  });
 
   const [actionErr, setActionErr] = useState('');
+
+  const leaders = useMemo(
+    () => (meta?.users || []).filter((u: any) => u.roles?.includes('leader')),
+    [meta?.users]
+  );
+  const salesUsersAll = useMemo(
+    () => (meta?.users || []).filter((u: any) => u.roles?.includes('sales')),
+    [meta?.users]
+  );
+
+  const selectedAccChannel = useMemo(
+    () => (meta?.channels || []).find((c: any) => c.id === accForm.channel_id),
+    [meta?.channels, accForm.channel_id]
+  );
+  const isAccCorporate = isCorporateChannel(selectedAccChannel?.name);
 
   if (isLoading) {
     return <div className="surface-card p-8 text-center text-xs" style={{ color: 'var(--c-text-3)' }}>加载项目详情...</div>;
@@ -161,7 +194,7 @@ export const ProjectDetailPage: React.FC = () => {
             <button
               type="button"
               onClick={() => navigate('/projects')}
-              className="w-8 h-8 rounded-lg flex items-center justify-center cursor-pointer hover:bg-white"
+              className="icon-btn w-8 h-8"
               style={{ color: 'var(--c-text-2)' }}
               aria-label="返回"
             >
@@ -301,39 +334,24 @@ export const ProjectDetailPage: React.FC = () => {
         ))}
       </div>
 
-      {/* Tabs Container */}
+      {/* Tabs Container (Style 4A Sliding Segmented Tabs) */}
       <div className="surface-card overflow-hidden">
         <div
-          className="px-5 flex items-center gap-1 overflow-x-auto border-b"
+          className="px-5 py-3 border-b"
           style={{ borderColor: 'var(--c-hairline)' }}
-          role="tablist"
         >
-          {[
-            { id: 'overview', label: '基础与附件' },
-            { id: 'accounts', label: `付款账户 (${(data.payment_accounts || []).length})` },
-            { id: 'payments', label: `付款申请 (${(data.payments || []).length})` },
-            { id: 'adjustments', label: `调价与手续费 (${(data.quote_logs || []).length + (data.fee_adjustments || []).length})` },
-            { id: 'receipts', label: `回款记录 (${(data.receipts || []).length})` },
-            { id: 'hr', label: '人员成本与提成' },
-          ].map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              role="tab"
-              aria-selected={tab === t.id}
-              onClick={() => setTab(t.id as any)}
-              className="px-4 py-3.5 text-xs font-medium whitespace-nowrap cursor-pointer relative"
-              style={{ color: tab === t.id ? 'var(--c-primary)' : 'var(--c-text-2)' }}
-            >
-              {t.label}
-              {tab === t.id && (
-                <span
-                  className="absolute left-3 right-3 bottom-0 h-0.5 rounded-full"
-                  style={{ background: 'var(--c-primary)' }}
-                />
-              )}
-            </button>
-          ))}
+          <SegmentedTabs
+            value={tab}
+            onChange={setTab}
+            items={[
+              { key: 'overview', label: '基础与附件' },
+              { key: 'accounts', label: '付款账户', count: (data.payment_accounts || []).length },
+              { key: 'payments', label: '付款申请', count: (data.payments || []).length },
+              { key: 'adjustments', label: '调价与手续费', count: (data.quote_logs || []).length + (data.fee_adjustments || []).length },
+              { key: 'receipts', label: '回款记录', count: (data.receipts || []).length },
+              { key: 'hr', label: '人员成本与提成' },
+            ]}
+          />
         </div>
 
         <div className="p-5">
@@ -351,6 +369,7 @@ export const ProjectDetailPage: React.FC = () => {
                       setActionErr('');
                       setEditForm({
                         name: proj.name,
+                        owner_id: proj.owner_id,
                         group_chat_name: proj.group_chat_name || '',
                         remark: proj.remark || '',
                         member_ids: (proj.members || []).map((m: any) => m.user_id),
@@ -455,7 +474,7 @@ export const ProjectDetailPage: React.FC = () => {
             <div className="space-y-4">
               <div className="flex items-center justify-between">
                 <span className="text-xs" style={{ color: 'var(--c-text-3)' }}>
-                  提付款申请时将从以下启用账户中选择，自动带出供应商与付款渠道费率。
+                  提付款申请时将从以下启用账户中选择；对公账户需填写收款人全称、开户行与银行账号。
                 </span>
                 {canManage && (
                   <button
@@ -466,6 +485,9 @@ export const ProjectDetailPage: React.FC = () => {
                         supplier_id: 0,
                         supplier_name: '',
                         channel_id: meta?.channels?.[0]?.id || 1,
+                        bank_name: '',
+                        bank_account_no: '',
+                        payee_name: '',
                         account_info: '',
                         remark: '',
                         save_to_library: true,
@@ -485,7 +507,7 @@ export const ProjectDetailPage: React.FC = () => {
                   <thead>
                     <tr>
                       <th scope="col">供应商 / 收款方</th>
-                      <th scope="col">付款渠道与费率</th>
+                      <th scope="col">付款渠道</th>
                       <th scope="col">收款账号信息</th>
                       <th scope="col">状态</th>
                       {canManage && <th scope="col" style={{ textAlign: 'right' }}>操作</th>}
@@ -504,13 +526,29 @@ export const ProjectDetailPage: React.FC = () => {
                           <td className="font-medium">{a.supplier_name}</td>
                           <td>
                             <span>{a.channel?.name}</span>
-                            {a.channel && Number(a.channel.fee_rate) > 0 && (
+                            {a.channel && (a.channel.is_flex_employment || Number(a.channel.fee_rate) > 0) && (
                               <span className="ml-1.5 text-xs num" style={{ color: 'var(--c-warn)' }}>
                                 {fmtPercent(a.channel.fee_rate, true)}
                               </span>
                             )}
                           </td>
-                          <td style={{ color: 'var(--c-text-2)' }}>{a.account_info || '—'}</td>
+                          <td style={{ color: 'var(--c-text-2)' }}>
+                            {a.payee_name || a.bank_name || a.bank_account_no ? (
+                              <div className="text-xs space-y-0.5">
+                                <div>
+                                  <span style={{ color: 'var(--c-text-3)' }}>收款人：</span>
+                                  {a.payee_name}
+                                  <span className="mx-1.5" style={{ color: 'var(--c-text-3)' }}>·</span>
+                                  {a.bank_name}
+                                </div>
+                                <div className="mono text-[11px]" style={{ color: 'var(--c-text-3)' }}>
+                                  {a.bank_account_no}
+                                </div>
+                              </div>
+                            ) : (
+                              a.account_info || '—'
+                            )}
+                          </td>
                           <td>
                             <StatusPill label={a.status === 'active' ? '启用' : '已归档'} tone={a.status === 'active' ? 'pos' : 'neutral'} />
                           </td>
@@ -543,7 +581,7 @@ export const ProjectDetailPage: React.FC = () => {
             </div>
           )}
 
-          {/* Tab 3: Payment Requests */}
+          {/* Tab 3: Payment Requests (V2 Rule #7: click to inspect single voucher detail) */}
           {tab === 'payments' && (
             <div className="data-table-wrap">
               <table className="data-table">
@@ -557,20 +595,21 @@ export const ProjectDetailPage: React.FC = () => {
                     <th scope="col">申请人</th>
                     <th scope="col">状态</th>
                     <th scope="col">实付日期</th>
+                    <th scope="col" style={{ textAlign: 'right' }}>凭证明细</th>
                   </tr>
                 </thead>
                 <tbody>
                   {(data.payments || []).length === 0 ? (
                     <tr>
-                      <td colSpan={8} className="text-center py-8 text-xs" style={{ color: 'var(--c-text-3)' }}>
+                      <td colSpan={9} className="text-center py-8 text-xs" style={{ color: 'var(--c-text-3)' }}>
                         暂无付款申请记录
                       </td>
                     </tr>
                   ) : (
-                    (data.payments || []).map((p: any) => {
+                    (data.payments || []).map((p: PaymentRequest) => {
                       const st = PAYMENT_STATUS_META[p.status] || PAYMENT_STATUS_META.draft;
                       return (
-                        <tr key={p.id} onClick={() => navigate('/payments')} className="cursor-pointer">
+                        <tr key={p.id} onClick={() => setInspectPayment(p)} className="cursor-pointer">
                           <td className="mono text-xs">{p.request_no}</td>
                           <td className="font-medium">{p.purpose}</td>
                           <td>
@@ -582,6 +621,20 @@ export const ProjectDetailPage: React.FC = () => {
                           <td>{p.applicant?.real_name}</td>
                           <td><StatusPill label={st.label} tone={st.tone} /></td>
                           <td className="num text-xs" style={{ color: 'var(--c-text-2)' }}>{fmtDate(p.paid_date)}</td>
+                          <td style={{ textAlign: 'right' }}>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setInspectPayment(p);
+                              }}
+                              className="inline-flex items-center gap-1 text-xs cursor-pointer hover:underline"
+                              style={{ color: 'var(--c-primary)' }}
+                            >
+                              <Eye size={13} strokeWidth={1.5} />
+                              <span>查看凭证</span>
+                            </button>
+                          </td>
                         </tr>
                       );
                     })
@@ -864,7 +917,7 @@ export const ProjectDetailPage: React.FC = () => {
                   {(fin.tax_details || []).map((t: any, idx: number) => (
                     <div key={idx} className="px-3 py-2 rounded-[10px] text-xs flex justify-between num" style={{ background: 'var(--c-elevated)' }}>
                       <span>
-                        {t.name}（基数 {fmtMoney(t.base_amount)} × {fmtPercent(t.tax_rate, true)}）
+                        {t.name}（{fmtMoney(t.base_amount)} × {fmtPercent(t.tax_rate, true)}）
                       </span>
                       <span className="font-medium">{fmtMoney(t.amount)}</span>
                     </div>
@@ -928,6 +981,9 @@ export const ProjectDetailPage: React.FC = () => {
         </div>
       </div>
 
+      {/* Single Payment Voucher Inspection Modal (V2 Rule #7) */}
+      <PaymentVoucherModal payment={inspectPayment} onClose={() => setInspectPayment(null)} />
+
       {/* Modals */}
       <Modal open={quoteModal} title="调整项目报价" onClose={() => setQuoteModal(false)}>
         <form
@@ -976,11 +1032,11 @@ export const ProjectDetailPage: React.FC = () => {
         >
           <div>
             <label className="block text-xs mb-1.5" style={{ color: 'var(--c-text-2)' }}>从常用供应商库快速填充（可选）</label>
-            <select
-              className="field-input"
-              value={accForm.supplier_id}
-              onChange={(e) => {
-                const sid = Number(e.target.value);
+            <CustomSelect
+              value={String(accForm.supplier_id)}
+              searchable
+              onChange={(v) => {
+                const sid = Number(v);
                 const sup = (meta?.suppliers || []).find((s: any) => s.id === sid);
                 if (sup) {
                   setAccForm({
@@ -994,12 +1050,15 @@ export const ProjectDetailPage: React.FC = () => {
                   setAccForm({ ...accForm, supplier_id: 0 });
                 }
               }}
-            >
-              <option value={0}>手动输入新收款方</option>
-              {(meta?.suppliers || []).map((s: any) => (
-                <option key={s.id} value={s.id}>{s.name}</option>
-              ))}
-            </select>
+              options={[
+                { value: '0', label: '手动输入新收款方' },
+                ...(meta?.suppliers || []).map((s: any) => ({
+                  value: String(s.id),
+                  label: s.name,
+                  description: s.default_channel?.name ? `默认渠道：${s.default_channel.name}` : undefined,
+                })),
+              ]}
+            />
           </div>
           <div>
             <label className="block text-xs mb-1.5" style={{ color: 'var(--c-text-2)' }}>供应商 / 收款方名称 *</label>
@@ -1007,20 +1066,73 @@ export const ProjectDetailPage: React.FC = () => {
           </div>
           <div>
             <label className="block text-xs mb-1.5" style={{ color: 'var(--c-text-2)' }}>付款渠道 *</label>
-            <select required className="field-input" value={accForm.channel_id} onChange={(e) => setAccForm({ ...accForm, channel_id: Number(e.target.value) })}>
-              {(meta?.channels || []).map((ch: any) => (
-                <option key={ch.id} value={ch.id}>
-                  {ch.name} {Number(ch.fee_rate) > 0 ? `（手续费 ${fmtPercent(ch.fee_rate, true)}）` : ''}
-                </option>
-              ))}
-            </select>
+            <CustomSelect
+              value={String(accForm.channel_id)}
+              searchable={false}
+              onChange={(v) => setAccForm({ ...accForm, channel_id: Number(v) })}
+              options={(meta?.channels || []).map((ch: any) => ({
+                value: String(ch.id),
+                label: ch.name,
+                description:
+                  ch.is_flex_employment || Number(ch.fee_rate) > 0
+                    ? `含手续费 ${fmtPercent(ch.fee_rate, true)}`
+                    : undefined,
+              }))}
+            />
           </div>
-          <div>
-            <label className="block text-xs mb-1.5" style={{ color: 'var(--c-text-2)' }}>收款账号 / 开户行信息</label>
-            <textarea rows={2} className="field-input" value={accForm.account_info} onChange={(e) => setAccForm({ ...accForm, account_info: e.target.value })} />
-          </div>
+
+          {/* V2 Rule #3: Corporate channel requires Bank Name, Bank Account No, Payee Name */}
+          {isAccCorporate ? (
+            <div className="space-y-3 p-3.5 rounded-[12px]" style={{ background: 'var(--c-elevated)' }}>
+              <div className="text-[11px] font-medium" style={{ color: 'var(--c-primary)' }}>
+                对公账户必填三要素
+              </div>
+              <div>
+                <label className="block text-xs mb-1" style={{ color: 'var(--c-text-2)' }}>收款人全称 *</label>
+                <input
+                  required
+                  className="field-input"
+                  placeholder="例如：上海某某文化传媒有限公司"
+                  value={accForm.payee_name}
+                  onChange={(e) => setAccForm({ ...accForm, payee_name: e.target.value })}
+                />
+              </div>
+              <div>
+                <label className="block text-xs mb-1" style={{ color: 'var(--c-text-2)' }}>开户行 *</label>
+                <input
+                  required
+                  className="field-input"
+                  placeholder="例如：招商银行上海徐家汇支行"
+                  value={accForm.bank_name}
+                  onChange={(e) => setAccForm({ ...accForm, bank_name: e.target.value })}
+                />
+              </div>
+              <div>
+                <label className="block text-xs mb-1" style={{ color: 'var(--c-text-2)' }}>银行账号 *</label>
+                <input
+                  required
+                  className="field-input mono"
+                  placeholder="请输入对公银行账号"
+                  value={accForm.bank_account_no}
+                  onChange={(e) => setAccForm({ ...accForm, bank_account_no: e.target.value })}
+                />
+              </div>
+            </div>
+          ) : (
+            <div>
+              <label className="block text-xs mb-1.5" style={{ color: 'var(--c-text-2)' }}>收款账号 / 说明（文本）</label>
+              <textarea
+                rows={2}
+                className="field-input"
+                placeholder="填写支付宝/微信/云账户或其他收款说明"
+                value={accForm.account_info}
+                onChange={(e) => setAccForm({ ...accForm, account_info: e.target.value })}
+              />
+            </div>
+          )}
+
           {!accForm.supplier_id && (
-            <label className="flex items-center gap-2 text-xs" style={{ color: 'var(--c-text-2)' }}>
+            <label className="flex items-center gap-2 text-xs cursor-pointer" style={{ color: 'var(--c-text-2)' }}>
               <input type="checkbox" checked={accForm.save_to_library} onChange={(e) => setAccForm({ ...accForm, save_to_library: e.target.checked })} />
               同步保存至全局常用供应商库
             </label>
@@ -1064,19 +1176,15 @@ export const ProjectDetailPage: React.FC = () => {
                 该项目尚未配置启用付款账户，请先在「付款账户」标签页添加。
               </div>
             ) : (
-              <select
-                required
-                className="field-input"
-                value={payForm.payment_account_id}
-                onChange={(e) => setPayForm({ ...payForm, payment_account_id: Number(e.target.value) })}
-              >
-                {activeAccounts.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.supplier_name} · {a.channel?.name}
-                    {a.channel && Number(a.channel.fee_rate) > 0 ? ` (${fmtPercent(a.channel.fee_rate, true)})` : ''}
-                  </option>
-                ))}
-              </select>
+              <CustomSelect
+                value={String(payForm.payment_account_id)}
+                onChange={(v) => setPayForm({ ...payForm, payment_account_id: Number(v) })}
+                options={activeAccounts.map((a) => ({
+                  value: String(a.id),
+                  label: `${a.supplier_name} · ${a.channel?.name || ''}`,
+                  description: a.account_info || (a.channel && Number(a.channel.fee_rate) > 0 ? `手续费 ${fmtPercent(a.channel.fee_rate, true)}` : undefined),
+                }))}
+              />
             )}
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -1141,7 +1249,7 @@ export const ProjectDetailPage: React.FC = () => {
             </div>
             <div>
               <label className="block text-xs mb-1.5" style={{ color: 'var(--c-text-2)' }}>发生日期 *</label>
-              <input required type="date" className="field-input num" value={feeForm.occurred_date} onChange={(e) => setFeeForm({ ...feeForm, occurred_date: e.target.value })} />
+              <DatePicker value={feeForm.occurred_date} onChange={(v) => setFeeForm({ ...feeForm, occurred_date: v })} />
             </div>
           </div>
           <div>
@@ -1182,23 +1290,32 @@ export const ProjectDetailPage: React.FC = () => {
             </div>
             <div>
               <label className="block text-xs mb-1.5" style={{ color: 'var(--c-text-2)' }}>收款日期 *</label>
-              <input required type="date" className="field-input num" value={receiptForm.received_at} onChange={(e) => setReceiptForm({ ...receiptForm, received_at: e.target.value })} />
+              <DatePicker value={receiptForm.received_at} onChange={(v) => setReceiptForm({ ...receiptForm, received_at: v })} />
             </div>
             <div>
               <label className="block text-xs mb-1.5" style={{ color: 'var(--c-text-2)' }}>收款方式 *</label>
-              <select className="field-input" value={receiptForm.receipt_method} onChange={(e) => setReceiptForm({ ...receiptForm, receipt_method: e.target.value })}>
-                {(meta?.receipt_methods || []).map((m: any) => (
-                  <option key={m.id} value={m.name}>{m.name}</option>
-                ))}
-              </select>
+              <CustomSelect
+                value={receiptForm.receipt_method}
+                searchable={false}
+                onChange={(v) => setReceiptForm({ ...receiptForm, receipt_method: v })}
+                options={(meta?.receipt_methods || []).map((m: any) => ({
+                  value: m.name,
+                  label: m.name,
+                }))}
+              />
             </div>
             <div>
               <label className="block text-xs mb-1.5" style={{ color: 'var(--c-text-2)' }}>开票状态（可选）</label>
-              <select className="field-input" value={receiptForm.invoice_status} onChange={(e) => setReceiptForm({ ...receiptForm, invoice_status: e.target.value })}>
-                <option value="unbilled">未开票</option>
-                <option value="special_vat">已开专票</option>
-                <option value="normal_vat">已开普票</option>
-              </select>
+              <CustomSelect
+                value={receiptForm.invoice_status}
+                searchable={false}
+                onChange={(v) => setReceiptForm({ ...receiptForm, invoice_status: v })}
+                options={[
+                  { value: 'unbilled', label: '未开票' },
+                  { value: 'special_vat', label: '已开专票' },
+                  { value: 'normal_vat', label: '已开普票' },
+                ]}
+              />
             </div>
           </div>
           <div>
@@ -1340,6 +1457,7 @@ export const ProjectDetailPage: React.FC = () => {
         </form>
       </Modal>
 
+      {/* Edit Project Modal (V2 Rule #1 + Style 3C MultiSelect) */}
       <Modal open={editModal} title="编辑项目基础信息" onClose={() => setEditModal(false)}>
         <form
           onSubmit={(e) => {
@@ -1356,37 +1474,43 @@ export const ProjectDetailPage: React.FC = () => {
             <input required className="field-input" value={editForm.name} onChange={(e) => setEditForm({ ...editForm, name: e.target.value })} />
           </div>
           <div>
+            <label className="block text-xs mb-1.5" style={{ color: 'var(--c-text-2)' }}>负责人（仅限业务组长）*</label>
+            <CustomSelect
+              value={String(editForm.owner_id)}
+              onChange={(v) => {
+                const oid = Number(v);
+                setEditForm((prev) => ({
+                  ...prev,
+                  owner_id: oid,
+                  member_ids: prev.member_ids.filter((id) => id !== oid),
+                }));
+              }}
+              options={leaders.map((u: any) => ({
+                value: String(u.id),
+                label: u.real_name,
+                description: u.department?.name ? `${u.department.name} · 业务组长` : '业务组长',
+              }))}
+            />
+          </div>
+          <div>
             <label className="block text-xs mb-1.5" style={{ color: 'var(--c-text-2)' }}>对接群名称</label>
             <input className="field-input" value={editForm.group_chat_name} onChange={(e) => setEditForm({ ...editForm, group_chat_name: e.target.value })} />
           </div>
           <div>
-            <label className="block text-xs mb-1.5" style={{ color: 'var(--c-text-2)' }}>参与业务员</label>
-            <div className="flex flex-wrap gap-1.5">
-              {(meta?.users || [])
-                .filter((u: any) => u.id !== proj.owner_id)
-                .map((u: any) => {
-                  const sel = editForm.member_ids.includes(u.id);
-                  return (
-                    <button
-                      key={u.id}
-                      type="button"
-                      onClick={() =>
-                        setEditForm((prev) => ({
-                          ...prev,
-                          member_ids: sel ? prev.member_ids.filter((x) => x !== u.id) : [...prev.member_ids, u.id],
-                        }))
-                      }
-                      className="px-2.5 py-1 rounded-[8px] text-xs cursor-pointer"
-                      style={{
-                        background: sel ? 'var(--c-primary-soft)' : 'var(--c-elevated)',
-                        color: sel ? 'var(--c-primary)' : 'var(--c-text-2)',
-                      }}
-                    >
-                      {u.real_name}
-                    </button>
-                  );
-                })}
-            </div>
+            <label className="block text-xs mb-1.5" style={{ color: 'var(--c-text-2)' }}>参与业务员（仅限组员，可多选）</label>
+            <MultiSelect
+              values={editForm.member_ids.map(String)}
+              onChange={(vals) => setEditForm({ ...editForm, member_ids: vals.map(Number) })}
+              placeholder="点击选择参与该项目的组员"
+              emptyText="暂无可选组员"
+              options={salesUsersAll
+                .filter((u: any) => u.id !== editForm.owner_id)
+                .map((u: any) => ({
+                  value: String(u.id),
+                  label: u.real_name,
+                  sublabel: u.department?.name || '未分组',
+                }))}
+            />
           </div>
           <div>
             <label className="block text-xs mb-1.5" style={{ color: 'var(--c-text-2)' }}>备注</label>

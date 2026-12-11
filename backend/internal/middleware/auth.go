@@ -5,16 +5,19 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Jay-L1/ledgerflow/backend/internal/auth"
 	"github.com/Jay-L1/ledgerflow/backend/internal/domain"
 	"github.com/Jay-L1/ledgerflow/backend/internal/model"
 	"github.com/gin-gonic/gin"
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
 
 const (
 	CookieName = "ledgerflow_token"
 	CtxUserKey = "auth_user"
+	CtxJTIKey  = "auth_jti"
 )
 
 type AuthUser struct {
@@ -49,39 +52,73 @@ type Claims struct {
 	jwt.RegisteredClaims
 }
 
-func GenerateToken(secret string, userID uint) (string, error) {
+func GenerateToken(secret string, userID uint, ttl time.Duration) (string, string, error) {
+	jti := uuid.NewString()
+	now := time.Now()
 	claims := Claims{
 		UserID: userID,
 		RegisteredClaims: jwt.RegisteredClaims{
-			ExpiresAt: jwt.NewNumericDate(time.Now().Add(7 * 24 * time.Hour)),
-			IssuedAt:  jwt.NewNumericDate(time.Now()),
+			ID:        jti,
+			ExpiresAt: jwt.NewNumericDate(now.Add(ttl)),
+			IssuedAt:  jwt.NewNumericDate(now),
 		},
 	}
 	tok := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
-	return tok.SignedString([]byte(secret))
+	signed, err := tok.SignedString([]byte(secret))
+	if err != nil {
+		return "", "", err
+	}
+	return signed, jti, nil
 }
 
-func AuthRequired(gdb *gorm.DB, jwtSecret string) gin.HandlerFunc {
+func ExtractToken(c *gin.Context) string {
+	tokenStr, err := c.Cookie(CookieName)
+	if err == nil && tokenStr != "" {
+		return tokenStr
+	}
+	authHeader := c.GetHeader("Authorization")
+	if strings.HasPrefix(authHeader, "Bearer ") {
+		return strings.TrimPrefix(authHeader, "Bearer ")
+	}
+	return ""
+}
+
+func ParseToken(secret, tokenStr string) (*Claims, error) {
+	claims := &Claims{}
+	parsed, err := jwt.ParseWithClaims(tokenStr, claims, func(t *jwt.Token) (any, error) {
+		return []byte(secret), nil
+	})
+	if err != nil || !parsed.Valid {
+		return nil, jwt.ErrTokenInvalidClaims
+	}
+	return claims, nil
+}
+
+func AuthRequired(gdb *gorm.DB, jwtSecret string, store auth.TokenStore) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		tokenStr, err := c.Cookie(CookieName)
-		if err != nil || tokenStr == "" {
-			authHeader := c.GetHeader("Authorization")
-			if strings.HasPrefix(authHeader, "Bearer ") {
-				tokenStr = strings.TrimPrefix(authHeader, "Bearer ")
-			}
-		}
+		tokenStr := ExtractToken(c)
 		if tokenStr == "" {
 			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "请先登录"})
 			return
 		}
 
-		claims := &Claims{}
-		parsed, err := jwt.ParseWithClaims(tokenStr, claims, func(t *jwt.Token) (any, error) {
-			return []byte(jwtSecret), nil
-		})
-		if err != nil || !parsed.Valid {
+		claims, err := ParseToken(jwtSecret, tokenStr)
+		if err != nil || claims.ID == "" {
 			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "登录状态已失效，请重新登录"})
 			return
+		}
+
+		// Plan 3: Validate token jti against Redis whitelist
+		if store != nil {
+			ok, err := store.ValidateToken(c.Request.Context(), claims.ID)
+			if err != nil {
+				c.AbortWithStatusJSON(http.StatusServiceUnavailable, gin.H{"error": "会话服务暂不可用，请稍后重试"})
+				return
+			}
+			if !ok {
+				c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "登录已失效或已在其他位置退出，请重新登录"})
+				return
+			}
 		}
 
 		var user model.User
@@ -106,6 +143,7 @@ func AuthRequired(gdb *gorm.DB, jwtSecret string) gin.HandlerFunc {
 			DepartmentID: user.DepartmentID,
 			Roles:        roles,
 		})
+		c.Set(CtxJTIKey, claims.ID)
 		c.Next()
 	}
 }

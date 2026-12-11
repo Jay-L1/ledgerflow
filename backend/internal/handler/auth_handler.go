@@ -1,15 +1,18 @@
 package handler
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
+	"github.com/Jay-L1/ledgerflow/backend/internal/auth"
 	"github.com/Jay-L1/ledgerflow/backend/internal/middleware"
 	"github.com/Jay-L1/ledgerflow/backend/internal/model"
 	"github.com/Jay-L1/ledgerflow/backend/internal/service"
+	"github.com/Jay-L1/ledgerflow/backend/internal/storage"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"golang.org/x/crypto/bcrypt"
@@ -41,14 +44,32 @@ func (s *Server) Login(c *gin.Context) {
 		return
 	}
 
-	tok, err := middleware.GenerateToken(s.Cfg.JWTSecret, user.ID)
+	ttl := time.Duration(s.Cfg.TokenTTLHours) * time.Hour
+	if ttl <= 0 {
+		ttl = 7 * 24 * time.Hour
+	}
+
+	tok, jti, err := middleware.GenerateToken(s.Cfg.JWTSecret, user.ID, ttl)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "生成登录凭证失败"})
 		return
 	}
 
+	if s.Tokens != nil {
+		meta := auth.TokenMeta{
+			UserID:  user.ID,
+			IP:      c.ClientIP(),
+			UA:      c.Request.UserAgent(),
+			LoginAt: time.Now().Format(time.RFC3339),
+		}
+		if err := s.Tokens.SaveToken(c.Request.Context(), user.ID, jti, meta, ttl); err != nil {
+			c.JSON(http.StatusServiceUnavailable, gin.H{"error": "写入会话白名单失败，请检查 Redis 连接"})
+			return
+		}
+	}
+
 	c.SetSameSite(http.SameSiteLaxMode)
-	c.SetCookie(middleware.CookieName, tok, 7*24*3600, "/", "", s.Cfg.Env == "production", true)
+	c.SetCookie(middleware.CookieName, tok, int(ttl.Seconds()), "/", "", s.Cfg.Env == "production", true)
 
 	roles := make([]string, 0, len(user.Roles))
 	for _, r := range user.Roles {
@@ -72,6 +93,14 @@ func (s *Server) Login(c *gin.Context) {
 }
 
 func (s *Server) Logout(c *gin.Context) {
+	if s.Tokens != nil {
+		if tokenStr := middleware.ExtractToken(c); tokenStr != "" {
+			if claims, err := middleware.ParseToken(s.Cfg.JWTSecret, tokenStr); err == nil && claims.ID != "" {
+				_ = s.Tokens.RevokeToken(c.Request.Context(), claims.UserID, claims.ID)
+			}
+		}
+	}
+	c.SetSameSite(http.SameSiteLaxMode)
 	c.SetCookie(middleware.CookieName, "", -1, "/", "", s.Cfg.Env == "production", true)
 	c.JSON(http.StatusOK, gin.H{"ok": true})
 }
@@ -126,7 +155,15 @@ func (s *Server) ChangePassword(c *gin.Context) {
 	}
 	hash, _ := bcrypt.GenerateFromPassword([]byte(req.NewPassword), bcrypt.DefaultCost)
 	s.DB.Model(&user).Update("password_hash", string(hash))
-	c.JSON(http.StatusOK, gin.H{"ok": true})
+
+	// Plan 3: Revoke all active tokens for this user immediately across all devices
+	if s.Tokens != nil {
+		_ = s.Tokens.RevokeAllUserTokens(c.Request.Context(), user.ID)
+	}
+	c.SetSameSite(http.SameSiteLaxMode)
+	c.SetCookie(middleware.CookieName, "", -1, "/", "", s.Cfg.Env == "production", true)
+	service.WriteAudit(s.DB, user.ID, "auth", "change_password", "user", user.ID, gin.H{"revoked_all_sessions": true}, c.ClientIP())
+	c.JSON(http.StatusOK, gin.H{"ok": true, "relogin_required": true})
 }
 
 func (s *Server) ListNotifications(c *gin.Context) {
@@ -152,6 +189,11 @@ func (s *Server) MarkAllNotificationsRead(c *gin.Context) {
 
 func (s *Server) UploadFile(c *gin.Context) {
 	u := middleware.CurrentUser(c)
+	if s.Storage == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": storage.ErrStorageNotConfigured.Error()})
+		return
+	}
+
 	file, err := c.FormFile("file")
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "请选择需要上传的文件"})
@@ -162,28 +204,41 @@ func (s *Server) UploadFile(c *gin.Context) {
 		return
 	}
 
-	id := uuid.NewString()
-	ext := filepath.Ext(file.Filename)
-	storedName := id + ext
-	dst := filepath.Join(s.Cfg.UploadDir, storedName)
-	if err := os.MkdirAll(s.Cfg.UploadDir, 0o755); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "创建存储目录失败"})
+	src, err := file.Open()
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "读取上传文件失败"})
 		return
 	}
-	if err := c.SaveUploadedFile(file, dst); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "保存文件失败"})
+	defer src.Close()
+
+	id := uuid.NewString()
+	ext := strings.ToLower(filepath.Ext(file.Filename))
+	objectKey := fmt.Sprintf("%s%s/%s%s", s.Cfg.OSSPrefix, time.Now().Format("2006/01"), id, ext)
+	mimeType := file.Header.Get("Content-Type")
+	if mimeType == "" {
+		mimeType = "application/octet-stream"
+	}
+
+	// Stream directly to Aliyun OSS without touching local disk
+	if err := s.Storage.Upload(c.Request.Context(), objectKey, src, mimeType); err != nil {
+		if errors.Is(err, storage.ErrStorageNotConfigured) {
+			c.JSON(http.StatusServiceUnavailable, gin.H{"error": err.Error()})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "上传至阿里云 OSS 失败: " + err.Error()})
 		return
 	}
 
 	att := model.Attachment{
 		UUID:         id,
 		OriginalName: file.Filename,
-		StoredPath:   dst,
-		MimeType:     file.Header.Get("Content-Type"),
+		StoredPath:   objectKey,
+		MimeType:     mimeType,
 		SizeBytes:    file.Size,
 		UploadedBy:   u.ID,
 	}
 	if err := s.DB.Create(&att).Error; err != nil {
+		_ = s.Storage.Delete(c.Request.Context(), objectKey)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "记录附件失败"})
 		return
 	}
@@ -197,20 +252,39 @@ func (s *Server) UploadFile(c *gin.Context) {
 }
 
 func (s *Server) DownloadFile(c *gin.Context) {
+	if s.Storage == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": storage.ErrStorageNotConfigured.Error()})
+		return
+	}
 	var att model.Attachment
 	if err := s.DB.Where("uuid = ?", c.Param("uuid")).First(&att).Error; err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "文件不存在"})
 		return
 	}
-	if _, err := os.Stat(att.StoredPath); err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "物理文件已丢失"})
+	forceDownload := c.Query("download") == "1"
+	ttl := time.Duration(s.Cfg.OSSSignTTLSeconds) * time.Second
+	if ttl <= 0 {
+		ttl = 15 * time.Minute
+	}
+	signedURL, err := s.Storage.SignURL(c.Request.Context(), att.StoredPath, att.OriginalName, forceDownload, ttl)
+	if err != nil {
+		if errors.Is(err, storage.ErrStorageNotConfigured) {
+			c.JSON(http.StatusServiceUnavailable, gin.H{"error": err.Error()})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "生成 OSS 签名访问链接失败"})
 		return
 	}
-	if c.Query("download") == "1" {
-		c.FileAttachment(att.StoredPath, att.OriginalName)
+	if c.Query("mode") == "json" {
+		c.JSON(http.StatusOK, gin.H{
+			"url":           signedURL,
+			"original_name": att.OriginalName,
+			"mime_type":     att.MimeType,
+			"size_bytes":    att.SizeBytes,
+		})
 		return
 	}
-	c.File(att.StoredPath)
+	c.Redirect(http.StatusFound, signedURL)
 }
 
 func (s *Server) GetMetaOptions(c *gin.Context) {
@@ -228,7 +302,7 @@ func (s *Server) GetMetaOptions(c *gin.Context) {
 	s.DB.Order("sort_order ASC, id ASC").Find(&taxRules)
 	s.DB.Where("status = ?", "active").Order("id DESC").Find(&customers)
 	s.DB.Preload("DefaultChannel").Where("status = ?", "active").Order("id DESC").Find(&suppliers)
-	s.DB.Preload("Roles").Where("status = ?", "active").Order("id ASC").Find(&users)
+	s.DB.Preload("Roles").Preload("Department").Where("status = ?", "active").Order("id ASC").Find(&users)
 
 	safeUsers := make([]gin.H, 0, len(users))
 	for _, u := range users {
@@ -241,6 +315,7 @@ func (s *Server) GetMetaOptions(c *gin.Context) {
 			"username":      u.Username,
 			"real_name":     u.RealName,
 			"department_id": u.DepartmentID,
+			"department":    u.Department,
 			"roles":         roles,
 		})
 	}

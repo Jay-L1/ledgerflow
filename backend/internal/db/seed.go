@@ -158,7 +158,11 @@ func SeedDemoData(gdb *gorm.DB) error {
 	gdb.Create(&model.ProjectMember{ProjectID: p1.ID, UserID: sales1.ID})
 	acc1Cloud := model.ProjectPaymentAccount{ProjectID: p1.ID, SupplierID: &supBlogger.ID, SupplierName: supBlogger.Name, ChannelID: chCloud.ID, AccountInfo: "云账户批量结算"}
 	acc1Ali := model.ProjectPaymentAccount{ProjectID: p1.ID, SupplierID: &supBlogger.ID, SupplierName: "博主支付宝结款", ChannelID: chAlipay.ID, AccountInfo: "支付宝批量结款名单"}
-	acc1Wumao := model.ProjectPaymentAccount{ProjectID: p1.ID, SupplierID: &supWumao.ID, SupplierName: supWumao.Name, ChannelID: chCorp.ID, AccountInfo: "五毛一锤对公收款"}
+	acc1Wumao := model.ProjectPaymentAccount{
+		ProjectID: p1.ID, SupplierID: &supWumao.ID, SupplierName: supWumao.Name, ChannelID: chCorp.ID,
+		PayeeName: "上海五毛一锤文化传媒有限公司", BankName: "招商银行上海徐家汇支行", BankAccountNo: "121908765410802",
+		AccountInfo: "收款人：上海五毛一锤文化传媒有限公司 | 开户行：招商银行上海徐家汇支行 | 账号：121908765410802",
+	}
 	gdb.Create(&acc1Cloud)
 	gdb.Create(&acc1Ali)
 	gdb.Create(&acc1Wumao)
@@ -214,7 +218,11 @@ func SeedDemoData(gdb *gorm.DB) error {
 	gdb.Create(&p2)
 	gdb.Create(&model.ProjectMember{ProjectID: p2.ID, UserID: sales2.ID})
 	acc2Wumao := model.ProjectPaymentAccount{ProjectID: p2.ID, SupplierID: &supWumao.ID, SupplierName: supWumao.Name, ChannelID: chCloud.ID, AccountInfo: "云账户发放"}
-	acc2Hanbao := model.ProjectPaymentAccount{ProjectID: p2.ID, SupplierID: &supHanbao.ID, SupplierName: supHanbao.Name, ChannelID: chCorpInv.ID, AccountInfo: supHanbao.AccountInfo}
+	acc2Hanbao := model.ProjectPaymentAccount{
+		ProjectID: p2.ID, SupplierID: &supHanbao.ID, SupplierName: supHanbao.Name, ChannelID: chCorpInv.ID,
+		PayeeName: "佛山市三水区顺栗文化传媒工作室（个人独资）", BankName: "招商银行佛山三水支行", BankAccountNo: "757904128810901",
+		AccountInfo: "收款人：佛山市三水区顺栗文化传媒工作室（个人独资） | 开户行：招商银行佛山三水支行 | 账号：757904128810901",
+	}
 	gdb.Create(&acc2Wumao)
 	gdb.Create(&acc2Hanbao)
 	gdb.Create(&model.PaymentRequest{
@@ -402,7 +410,11 @@ func SeedDemoData(gdb *gorm.DB) error {
 	}
 	gdb.Create(&p6)
 	gdb.Create(&model.ProjectMember{ProjectID: p6.ID, UserID: sales1.ID})
-	acc6Hanbao := model.ProjectPaymentAccount{ProjectID: p6.ID, SupplierID: &supHanbao.ID, SupplierName: supHanbao.Name, ChannelID: chCorpInv.ID, AccountInfo: supHanbao.AccountInfo}
+	acc6Hanbao := model.ProjectPaymentAccount{
+		ProjectID: p6.ID, SupplierID: &supHanbao.ID, SupplierName: supHanbao.Name, ChannelID: chCorpInv.ID,
+		PayeeName: "佛山市三水区顺栗文化传媒工作室（个人独资）", BankName: "招商银行佛山三水支行", BankAccountNo: "757904128810901",
+		AccountInfo: "收款人：佛山市三水区顺栗文化传媒工作室（个人独资） | 开户行：招商银行佛山三水支行 | 账号：757904128810901",
+	}
 	gdb.Create(&acc6Hanbao)
 	gdb.Create(&model.PaymentRequest{
 		RequestNo: "PAY-20261211-003", ProjectID: p6.ID, PaymentAccountID: acc6Hanbao.ID,

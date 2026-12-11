@@ -12,10 +12,12 @@ import {
 } from 'recharts';
 import { ArrowUpRight, FolderKanban, ReceiptText } from 'lucide-react';
 import { apiFetch, fmtMoney } from '../api/client';
+import { useTheme } from '../context/ThemeContext';
 import { MoneyDisplay } from '../components/UI';
 
 export const DashboardPage: React.FC = () => {
   const navigate = useNavigate();
+  const { isDark } = useTheme();
   const { data, isLoading } = useQuery({
     queryKey: ['dashboard', 'overview'],
     queryFn: () => apiFetch<any>('/api/dashboard/overview'),
@@ -39,6 +41,14 @@ export const DashboardPage: React.FC = () => {
     reserve: Number(m.reserve),
     quote: Number(m.quote),
   }));
+
+  // Theme-synchronized Recharts palette (Mist Azure Light / Soft Dusk Slate Dark C)
+  const chartPrimary = isDark ? '#82A8DB' : '#5B82B8';
+  const chartCost = isDark ? 'rgba(130, 168, 219, 0.36)' : 'rgba(91, 130, 184, 0.30)';
+  const chartHatchBorder = isDark ? 'rgba(130, 168, 219, 0.30)' : 'rgba(91, 130, 184, 0.22)';
+  const chartGrid = isDark ? '#E2E8F0' : '#0F172A';
+  const chartGridOpacity = isDark ? 0.08 : 0.05;
+  const chartTick = isDark ? '#76859B' : '#8A95A5';
 
   return (
     <div className="space-y-4">
@@ -123,20 +133,19 @@ export const DashboardPage: React.FC = () => {
               </h2>
               <div className="flex flex-wrap items-center gap-4 mt-2 text-xs" style={{ color: 'var(--c-text-2)' }}>
                 <span className="inline-flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full" style={{ background: 'var(--c-primary)' }} />
+                  <span className="w-2 h-2 rounded-full" style={{ background: chartPrimary }} />
                   净利润
                 </span>
                 <span className="inline-flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full" style={{ background: 'rgba(91,130,184,0.34)' }} />
+                  <span className="w-2 h-2 rounded-full" style={{ background: chartCost }} />
                   已付成本
                 </span>
                 <span className="inline-flex items-center gap-1.5">
                   <span
                     className="w-2.5 h-2.5 rounded-[2px]"
                     style={{
-                      background:
-                        'repeating-linear-gradient(45deg, rgba(91,130,184,0.32) 0 1.5px, transparent 1.5px 4px)',
-                      border: '1px solid rgba(91,130,184,0.25)',
+                      background: `repeating-linear-gradient(45deg, ${chartCost} 0 1.5px, transparent 1.5px 4px)`,
+                      border: `1px solid ${chartHatchBorder}`,
                     }}
                   />
                   税费与提成预留
@@ -158,24 +167,24 @@ export const DashboardPage: React.FC = () => {
                 <BarChart data={trendData} barSize={32} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
                   <defs>
                     <pattern id="diagHatch" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-                      <line x1="0" y1="0" x2="0" y2="7" stroke="#5B82B8" strokeWidth="1.5" strokeOpacity="0.34" />
+                      <line x1="0" y1="0" x2="0" y2="7" stroke={chartPrimary} strokeWidth="1.5" strokeOpacity="0.38" />
                     </pattern>
                   </defs>
-                  <CartesianGrid vertical={false} stroke="#0F172A" strokeOpacity={0.05} strokeDasharray="3 3" />
+                  <CartesianGrid vertical={false} stroke={chartGrid} strokeOpacity={chartGridOpacity} strokeDasharray="3 3" />
                   <XAxis
                     dataKey="month"
                     axisLine={false}
                     tickLine={false}
-                    tick={{ fill: '#8A95A5', fontSize: 12 }}
+                    tick={{ fill: chartTick, fontSize: 12 }}
                   />
                   <YAxis
                     axisLine={false}
                     tickLine={false}
-                    tick={{ fill: '#8A95A5', fontSize: 11 }}
+                    tick={{ fill: chartTick, fontSize: 11 }}
                     tickFormatter={(v) => (v >= 10000 ? `${(v / 10000).toFixed(0)}万` : String(v))}
                   />
                   <Tooltip
-                    cursor={{ fill: 'rgba(91, 130, 184, 0.05)' }}
+                    cursor={{ fill: isDark ? 'rgba(130, 168, 219, 0.08)' : 'rgba(91, 130, 184, 0.05)' }}
                     content={({ active, payload, label }) => {
                       if (!active || !payload?.length) return null;
                       return (
@@ -183,7 +192,7 @@ export const DashboardPage: React.FC = () => {
                           className="px-3 py-2.5 rounded-[10px] text-xs space-y-1.5"
                           style={{
                             background: 'var(--c-surface)',
-                            boxShadow: '0 6px 20px rgba(15,23,42,0.08), 0 0 0 1px var(--c-hairline)',
+                            boxShadow: 'var(--shadow-pop)',
                           }}
                         >
                           <div className="font-medium" style={{ color: 'var(--c-text-3)' }}>
@@ -201,14 +210,14 @@ export const DashboardPage: React.FC = () => {
                       );
                     }}
                   />
-                  <Bar dataKey="net" name="净利润" stackId="a" fill="#5B82B8" radius={[4, 4, 4, 4]} />
-                  <Bar dataKey="cost" name="已付成本" stackId="a" fill="rgba(91,130,184,0.30)" radius={[4, 4, 4, 4]} />
+                  <Bar dataKey="net" name="净利润" stackId="a" fill={chartPrimary} radius={[4, 4, 4, 4]} />
+                  <Bar dataKey="cost" name="已付成本" stackId="a" fill={chartCost} radius={[4, 4, 4, 4]} />
                   <Bar
                     dataKey="reserve"
                     name="税费与提成预留"
                     stackId="a"
                     fill="url(#diagHatch)"
-                    stroke="rgba(91,130,184,0.22)"
+                    stroke={chartHatchBorder}
                     radius={[4, 4, 4, 4]}
                   />
                 </BarChart>
@@ -243,15 +252,15 @@ export const DashboardPage: React.FC = () => {
                     </div>
                     <div className="w-full h-1.5 rounded-full overflow-hidden" style={{ background: 'var(--c-elevated)' }}>
                       <div
-                        className="h-full rounded-full"
+                        className="h-full rounded-full transition-all duration-300"
                         style={{
                           width: `${Math.min(100, Number(ch.percent))}%`,
                           background:
                             idx === 0
                               ? 'var(--c-primary)'
                               : idx === 1
-                              ? 'rgba(91,130,184,0.48)'
-                              : 'rgba(91,130,184,0.24)',
+                              ? chartCost
+                              : chartHatchBorder,
                         }}
                       />
                     </div>
@@ -279,7 +288,7 @@ export const DashboardPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => navigate('/payments')}
-                  className="w-full py-3 first:pt-1 flex items-center justify-between gap-3 text-left cursor-pointer"
+                  className="w-full py-3 first:pt-1 px-1.5 -mx-1.5 rounded-lg hover-row flex items-center justify-between gap-3 text-left cursor-pointer"
                   style={{ borderColor: 'var(--c-hairline)' }}
                 >
                   <div className="flex items-start gap-2.5 min-w-0">
@@ -301,7 +310,7 @@ export const DashboardPage: React.FC = () => {
                   key={`${al.type}-${al.project_id}`}
                   type="button"
                   onClick={() => navigate(`/projects/${al.project_id}`)}
-                  className="w-full py-3 flex items-center justify-between gap-3 text-left cursor-pointer"
+                  className="w-full py-3 px-1.5 -mx-1.5 rounded-lg hover-row flex items-center justify-between gap-3 text-left cursor-pointer"
                   style={{ borderColor: 'var(--c-hairline)' }}
                 >
                   <div className="flex items-start gap-2.5 min-w-0">

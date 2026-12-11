@@ -1,10 +1,13 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { Moon, Sun } from 'lucide-react';
 import { apiFetch } from '../api/client';
 import { useAuth } from '../context/AuthContext';
+import { useTheme } from '../context/ThemeContext';
+import { UserInfo } from '../types';
 
 const DEMO_ACCOUNTS = [
-  { username: 'boss', label: '成老师 · 老板/财务' },
+  { username: 'boss', label: '成老师 · 管理员/财务' },
   { username: 'finance', label: '林财务 · 财务' },
   { username: 'hr', label: '陈人事 · 人事' },
   { username: 'leader', label: '暮色 · 业务一组组长' },
@@ -12,7 +15,8 @@ const DEMO_ACCOUNTS = [
 ];
 
 export const LoginPage: React.FC = () => {
-  const { refreshAuth } = useAuth();
+  const { setAuthUser } = useAuth();
+  const { isDark, toggleTheme } = useTheme();
   const navigate = useNavigate();
   const [username, setUsername] = useState('boss');
   const [password, setPassword] = useState('123456');
@@ -24,11 +28,11 @@ export const LoginPage: React.FC = () => {
     setError('');
     setLoading(true);
     try {
-      await apiFetch('/api/auth/login', {
+      const res = await apiFetch<{ user: UserInfo }>('/api/auth/login', {
         method: 'POST',
         body: JSON.stringify({ username, password }),
       });
-      await refreshAuth();
+      setAuthUser(res.user);
       navigate('/', { replace: true });
     } catch (ex: any) {
       setError(ex?.message || '登录失败');
@@ -38,8 +42,21 @@ export const LoginPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-6" style={{ background: 'var(--c-bg)' }}>
-      <div className="w-full max-w-[400px] space-y-6">
+    <div
+      className="min-h-screen flex items-center justify-center p-6 relative transition-colors duration-200"
+      style={{ background: 'var(--c-bg)' }}
+    >
+      <button
+        type="button"
+        onClick={toggleTheme}
+        className="icon-btn fixed top-5 right-5 px-3 h-9 gap-1.5 text-xs"
+        style={{ background: 'var(--c-surface)', boxShadow: 'var(--shadow-card)' }}
+      >
+        {isDark ? <Sun size={15} strokeWidth={1.5} /> : <Moon size={15} strokeWidth={1.5} />}
+        <span>{isDark ? '浅色模式' : '暗色模式'}</span>
+      </button>
+
+      <div className="w-full max-w-[400px] space-y-6 anim-page">
         <div className="flex items-center gap-3">
           <div
             className="w-10 h-10 rounded-[12px] flex items-center justify-center font-semibold text-sm"

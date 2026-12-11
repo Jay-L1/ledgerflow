@@ -1,5 +1,5 @@
-import React, { createContext, useContext } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '../api/client';
 import { RoleCode, UserInfo } from '../types';
 
@@ -8,6 +8,7 @@ interface AuthContextValue {
   unreadNotifications: number;
   isLoading: boolean;
   hasRole: (...roles: RoleCode[]) => boolean;
+  setAuthUser: (u: UserInfo | null) => void;
   refreshAuth: () => Promise<void>;
   logout: () => Promise<void>;
 }
@@ -16,39 +17,60 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const qc = useQueryClient();
-  const { data, isLoading } = useQuery({
-    queryKey: ['auth', 'me'],
-    queryFn: async () => {
-      try {
-        return await apiFetch<{ user: UserInfo; unread_notifications: number }>('/api/auth/me');
-      } catch {
-        return null;
-      }
+  const [user, setUser] = useState<UserInfo | null>(null);
+  const [unreadNotifications, setUnreadNotifications] = useState(0);
+  const [isLoading, setIsLoading] = useState(true);
+
+  const refreshAuth = useCallback(async () => {
+    try {
+      const res = await apiFetch<{ user: UserInfo; unread_notifications: number }>('/api/auth/me');
+      setUser(res.user);
+      setUnreadNotifications(res.unread_notifications ?? 0);
+    } catch {
+      setUser(null);
+      setUnreadNotifications(0);
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshAuth();
+  }, [refreshAuth]);
+
+  const hasRole = useCallback(
+    (...roles: RoleCode[]) => {
+      if (!user) return false;
+      return roles.some((r) => user.roles.includes(r));
     },
-    retry: false,
-    staleTime: 30_000,
-  });
+    [user]
+  );
 
-  const user = data?.user ?? null;
-  const unreadNotifications = data?.unread_notifications ?? 0;
+  const setAuthUser = useCallback(
+    (u: UserInfo | null) => {
+      qc.removeQueries();
+      setUser(u);
+      setUnreadNotifications(0);
+      setIsLoading(false);
+    },
+    [qc]
+  );
 
-  const hasRole = (...roles: RoleCode[]) => {
-    if (!user) return false;
-    return roles.some((r) => user.roles.includes(r));
-  };
-
-  const refreshAuth = async () => {
-    await qc.invalidateQueries({ queryKey: ['auth', 'me'] });
-  };
-
-  const logout = async () => {
-    await apiFetch('/api/auth/logout', { method: 'POST' });
-    qc.clear();
-    await qc.invalidateQueries({ queryKey: ['auth', 'me'] });
-  };
+  const logout = useCallback(async () => {
+    try {
+      await apiFetch('/api/auth/logout', { method: 'POST' });
+    } finally {
+      await qc.cancelQueries();
+      qc.removeQueries();
+      setUser(null);
+      setUnreadNotifications(0);
+    }
+  }, [qc]);
 
   return (
-    <AuthContext.Provider value={{ user, unreadNotifications, isLoading, hasRole, refreshAuth, logout }}>
+    <AuthContext.Provider
+      value={{ user, unreadNotifications, isLoading, hasRole, setAuthUser, refreshAuth, logout }}
+    >
       {children}
     </AuthContext.Provider>
   );

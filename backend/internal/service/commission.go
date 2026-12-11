@@ -154,7 +154,7 @@ func GenerateOrRefreshCommissionBatch(gdb *gorm.DB, batchType, periodKey string,
 		return nil, err
 	}
 
-	gdb.Preload("Items.User").Preload("Items.Project").First(&batch, batch.ID)
+	gdb.Preload("Items.User.Department").Preload("Items.Project.Department").First(&batch, batch.ID)
 	return &batch, nil
 }
 

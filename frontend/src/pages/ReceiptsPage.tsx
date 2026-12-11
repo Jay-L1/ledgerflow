@@ -6,6 +6,8 @@ import { apiFetch, fmtMoney, fmtDate, parseJSON } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { ProjectReceipt, FileItem, Project } from '../types';
 import { Modal, FileUploader } from '../components/UI';
+import { CustomSelect } from '../components/CustomSelect';
+import { DatePicker } from '../components/DatePicker';
 
 export const ReceiptsPage: React.FC = () => {
   const { hasRole } = useAuth();
@@ -43,6 +45,10 @@ export const ReceiptsPage: React.FC = () => {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErr('');
+    if (!form.project_id) {
+      setErr('请选择关联项目');
+      return;
+    }
     try {
       await apiFetch('/api/receipts', {
         method: 'POST',
@@ -170,14 +176,18 @@ export const ReceiptsPage: React.FC = () => {
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
             <label className="block text-xs mb-1.5" style={{ color: 'var(--c-text-2)' }}>选择项目 *</label>
-            <select required className="field-input" value={form.project_id} onChange={(e) => setForm({ ...form, project_id: Number(e.target.value) })}>
-              <option value={0}>请选择项目</option>
-              {(projData?.items || []).map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}（{p.project_code} · 报价 {fmtMoney(p.current_quote)}）
-                </option>
-              ))}
-            </select>
+            <CustomSelect
+              value={form.project_id ? String(form.project_id) : ''}
+              placeholder="请选择项目"
+              searchable
+              searchPlaceholder="搜索项目名称或编号..."
+              onChange={(v) => setForm({ ...form, project_id: Number(v) })}
+              options={(projData?.items || []).map((p) => ({
+                value: String(p.id),
+                label: p.name,
+                description: `${p.project_code} · 报价 ${fmtMoney(p.current_quote)}`,
+              }))}
+            />
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
@@ -186,23 +196,32 @@ export const ReceiptsPage: React.FC = () => {
             </div>
             <div>
               <label className="block text-xs mb-1.5" style={{ color: 'var(--c-text-2)' }}>收款日期 *</label>
-              <input required type="date" className="field-input num" value={form.received_at} onChange={(e) => setForm({ ...form, received_at: e.target.value })} />
+              <DatePicker value={form.received_at} onChange={(v) => setForm({ ...form, received_at: v })} />
             </div>
             <div>
               <label className="block text-xs mb-1.5" style={{ color: 'var(--c-text-2)' }}>收款方式 *</label>
-              <select className="field-input" value={form.receipt_method} onChange={(e) => setForm({ ...form, receipt_method: e.target.value })}>
-                {(meta?.receipt_methods || []).map((m: any) => (
-                  <option key={m.id} value={m.name}>{m.name}</option>
-                ))}
-              </select>
+              <CustomSelect
+                value={form.receipt_method}
+                searchable={false}
+                onChange={(v) => setForm({ ...form, receipt_method: v })}
+                options={(meta?.receipt_methods || []).map((m: any) => ({
+                  value: m.name,
+                  label: m.name,
+                }))}
+              />
             </div>
             <div>
               <label className="block text-xs mb-1.5" style={{ color: 'var(--c-text-2)' }}>开票状态</label>
-              <select className="field-input" value={form.invoice_status} onChange={(e) => setForm({ ...form, invoice_status: e.target.value })}>
-                <option value="unbilled">未开票</option>
-                <option value="special_vat">已开专票</option>
-                <option value="normal_vat">已开普票</option>
-              </select>
+              <CustomSelect
+                value={form.invoice_status}
+                searchable={false}
+                onChange={(v) => setForm({ ...form, invoice_status: v })}
+                options={[
+                  { value: 'unbilled', label: '未开票' },
+                  { value: 'special_vat', label: '已开专票' },
+                  { value: 'normal_vat', label: '已开普票' },
+                ]}
+              />
             </div>
           </div>
           <div>

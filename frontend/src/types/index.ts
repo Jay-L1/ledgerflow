@@ -159,6 +159,9 @@ export interface ProjectPaymentAccount {
   supplier_name: string;
   channel_id: number;
   channel?: PaymentChannel;
+  bank_name?: string;
+  bank_account_no?: string;
+  payee_name?: string;
   account_info: string;
   qr_attachments: string;
   remark: string;
@@ -180,6 +183,7 @@ export interface PaymentRequest {
   project_id: number;
   project?: { id: number; project_code: string; name: string; current_quote: string; customer?: { name: string } };
   payment_account_id: number;
+  payment_account?: ProjectPaymentAccount;
   supplier_name_snapshot: string;
   account_info_snapshot: string;
   channel_id: number;
@@ -224,10 +228,10 @@ export interface CommissionItem {
   id: number;
   batch_id: number;
   user_id: number;
-  user?: { id: number; real_name: string };
+  user?: { id: number; real_name: string; department_id?: number | null; department?: Department | null };
   item_type: 'project_auto' | 'manual_adjustment';
   project_id?: number | null;
-  project?: { id: number; project_code: string; name: string };
+  project?: { id: number; project_code: string; name: string; department_id?: number; department?: Department | null };
   base_profit: string;
   rate: string;
   amount: string;

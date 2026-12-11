@@ -8,34 +8,46 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
-	"os"
+	"strings"
 	"testing"
 
+	"github.com/Jay-L1/ledgerflow/backend/internal/auth"
 	"github.com/Jay-L1/ledgerflow/backend/internal/config"
 	"github.com/Jay-L1/ledgerflow/backend/internal/db"
 	"github.com/Jay-L1/ledgerflow/backend/internal/handler"
+	"github.com/Jay-L1/ledgerflow/backend/internal/storage"
+	"github.com/alicebob/miniredis/v2"
 	"github.com/gin-gonic/gin"
 	"github.com/xuri/excelize/v2"
 )
 
 type testEnv struct {
-	router *gin.Engine
-	srv    *handler.Server
+	router  *gin.Engine
+	srv     *handler.Server
+	mr      *miniredis.Miniredis
+	storage *storage.MemoryProvider
 }
 
 func setupTestEnv(t *testing.T) *testEnv {
 	t.Helper()
 	tmpDir := t.TempDir()
+	mr := miniredis.RunT(t)
+	tokenStore := auth.NewRedisTokenStore(mr.Addr(), "", 0)
+	t.Cleanup(func() { _ = tokenStore.Close() })
+	memStore := storage.NewMemoryProvider()
+
 	cfg := &config.Config{
-		Port:         "0",
-		Env:          "test",
-		JWTSecret:    "test-secret-key",
-		DBDriver:     "sqlite",
-		DBDSN:        tmpDir + "/test.db",
-		UploadDir:    tmpDir + "/uploads",
-		SeedDemoData: true,
+		Port:              "0",
+		Env:               "test",
+		JWTSecret:         "test-secret-key",
+		DBDriver:          "sqlite",
+		DBDSN:             tmpDir + "/test.db",
+		RedisAddr:         mr.Addr(),
+		TokenTTLHours:     24,
+		OSSPrefix:         "ledgerflow-test/",
+		OSSSignTTLSeconds: 900,
+		SeedDemoData:      true,
 	}
-	_ = os.MkdirAll(cfg.UploadDir, 0o755)
 	gdb, err := db.Open(cfg)
 	if err != nil {
 		t.Fatalf("open test db: %v", err)
@@ -43,8 +55,8 @@ func setupTestEnv(t *testing.T) *testEnv {
 	if err := db.SeedDemoData(gdb); err != nil {
 		t.Fatalf("seed demo data: %v", err)
 	}
-	srv := handler.NewServer(gdb, cfg)
-	return &testEnv{router: srv.Router(), srv: srv}
+	srv := handler.NewServer(gdb, cfg, tokenStore, memStore)
+	return &testEnv{router: srv.Router(), srv: srv, mr: mr, storage: memStore}
 }
 
 func (e *testEnv) login(t *testing.T, username string) []*http.Cookie {
@@ -145,7 +157,7 @@ func TestEndToEndBusinessLifecycleAndSnapshotIsolation(t *testing.T) {
 		"initial_quote":     "35000.00",
 		"payment_accounts": []map[string]any{
 			{"supplier_name": "云账户达人", "channel_id": cloudChID, "account_info": "云账户批次"},
-			{"supplier_name": "对公供应商", "channel_id": corpChID, "account_info": "对公银行账号"},
+			{"supplier_name": "对公供应商", "channel_id": corpChID, "payee_name": "测试对公有限公司", "bank_name": "招商银行上海分行", "bank_account_no": "6225888812345678"},
 		},
 	})
 	if createRes.Code != http.StatusCreated {
@@ -443,5 +455,181 @@ func TestEndToEndBusinessLifecycleAndSnapshotIsolation(t *testing.T) {
 	_ = json.Unmarshal(impW.Body.Bytes(), &impOut)
 	if impOut.ProjectRowsValid != 1 || impOut.PaymentRowsValid != 0 || len(impOut.Issues) == 0 {
 		t.Fatalf("expected dry-run to validate 1 project and reject mixed-channel payment, got %+v", impOut)
+	}
+}
+
+func TestV2SecurityRedisOSSAndBusinessRules(t *testing.T) {
+	env := setupTestEnv(t)
+
+	bossCookies := env.login(t, "boss")
+	hrCookies := env.login(t, "hr")
+	financeCookies := env.login(t, "finance")
+	leaderCookies := env.login(t, "leader")
+	salesCookies := env.login(t, "sales")
+
+	// 1. Redis Whitelist Auth Plan 3: Logout immediately revokes token
+	if w := env.doJSON(t, salesCookies, http.MethodGet, "/api/auth/me", nil); w.Code != http.StatusOK {
+		t.Fatalf("expected /auth/me 200 before logout, got %d", w.Code)
+	}
+	if w := env.doJSON(t, salesCookies, http.MethodPost, "/api/auth/logout", nil); w.Code != http.StatusOK {
+		t.Fatalf("logout failed: %d", w.Code)
+	}
+	if w := env.doJSON(t, salesCookies, http.MethodGet, "/api/auth/me", nil); w.Code != http.StatusUnauthorized {
+		t.Fatalf("expected /auth/me 401 after Redis token revocation, got %d", w.Code)
+	}
+
+	// Re-login sales and verify admin ResetUserPassword immediately revokes active sessions
+	salesCookies2 := env.login(t, "sales")
+	metaRes := env.doJSON(t, bossCookies, http.MethodGet, "/api/meta/options", nil)
+	var meta struct {
+		Channels []struct {
+			ID   uint   `json:"id"`
+			Name string `json:"name"`
+		} `json:"channels"`
+		Users []struct {
+			ID       uint   `json:"id"`
+			Username string `json:"username"`
+		} `json:"users"`
+	}
+	_ = json.Unmarshal(metaRes.Body.Bytes(), &meta)
+	var salesID, hrID, bossID, leaderID, corpChID uint
+	for _, u := range meta.Users {
+		switch u.Username {
+		case "sales":
+			salesID = u.ID
+		case "hr":
+			hrID = u.ID
+		case "boss":
+			bossID = u.ID
+		case "leader":
+			leaderID = u.ID
+		}
+	}
+	for _, ch := range meta.Channels {
+		if ch.Name == "对公" {
+			corpChID = ch.ID
+		}
+	}
+
+	if w := env.doJSON(t, bossCookies, http.MethodPost, fmt.Sprintf("/api/settings/users/%d/reset-password", salesID), map[string]string{
+		"new_password": "newpassword123",
+	}); w.Code != http.StatusOK {
+		t.Fatalf("reset password failed: %d", w.Code)
+	}
+	if w := env.doJSON(t, salesCookies2, http.MethodGet, "/api/auth/me", nil); w.Code != http.StatusUnauthorized {
+		t.Fatalf("expected sales session revoked after password reset, got %d", w.Code)
+	}
+
+	// 2. OSS Upload & Signed URL Redirect (zero local storage)
+	var upBuf bytes.Buffer
+	mw := multipart.NewWriter(&upBuf)
+	fw, _ := mw.CreateFormFile("file", "回单.png")
+	_, _ = fw.Write([]byte("fake-png-content"))
+	_ = mw.Close()
+	upReq := httptest.NewRequest(http.MethodPost, "/api/files/upload", &upBuf)
+	upReq.Header.Set("Content-Type", mw.FormDataContentType())
+	for _, ck := range financeCookies {
+		upReq.AddCookie(ck)
+	}
+	upW := httptest.NewRecorder()
+	env.router.ServeHTTP(upW, upReq)
+	if upW.Code != http.StatusOK {
+		t.Fatalf("OSS upload failed: %d %s", upW.Code, upW.Body.String())
+	}
+	var upResp struct {
+		UUID string `json:"uuid"`
+	}
+	_ = json.Unmarshal(upW.Body.Bytes(), &upResp)
+	dlW := env.doJSON(t, financeCookies, http.MethodGet, "/api/files/"+upResp.UUID+"?download=1", nil)
+	if dlW.Code != http.StatusFound || !strings.HasPrefix(dlW.Header().Get("Location"), "https://mock-oss.example.com/ledgerflow-test/") {
+		t.Fatalf("expected 302 redirect to signed OSS URL, got code=%d loc=%q", dlW.Code, dlW.Header().Get("Location"))
+	}
+
+	// 3. System Settings restricted exclusively to boss
+	for _, nonBoss := range [][]*http.Cookie{hrCookies, financeCookies, leaderCookies} {
+		if w := env.doJSON(t, nonBoss, http.MethodGet, "/api/settings/users", nil); w.Code != http.StatusForbidden {
+			t.Fatalf("expected /api/settings/users 403 for non-boss, got %d", w.Code)
+		}
+		if w := env.doJSON(t, nonBoss, http.MethodGet, "/api/settings/channels", nil); w.Code != http.StatusForbidden {
+			t.Fatalf("expected /api/settings/channels 403 for non-boss, got %d", w.Code)
+		}
+	}
+
+	// 4. Disallow creating boss user via API
+	badAdmin := env.doJSON(t, bossCookies, http.MethodPost, "/api/settings/users", map[string]any{
+		"username":  "evil_boss",
+		"password":  "123456",
+		"real_name": "非法管理员",
+		"roles":     []string{"boss"},
+	})
+	if badAdmin.Code != http.StatusForbidden {
+		t.Fatalf("expected creating boss user to be forbidden (403), got %d", badAdmin.Code)
+	}
+
+	// 5. /api/commissions/my restricted to sales & leader only
+	if w := env.doJSON(t, hrCookies, http.MethodGet, "/api/commissions/my", nil); w.Code != http.StatusForbidden {
+		t.Fatalf("expected HR to get 403 on /api/commissions/my, got %d", w.Code)
+	}
+	if w := env.doJSON(t, leaderCookies, http.MethodGet, "/api/commissions/my", nil); w.Code != http.StatusOK {
+		t.Fatalf("expected leader to get 200 on /api/commissions/my, got %d", w.Code)
+	}
+
+	// 6. Project Owner must be leader, Member must be sales, Corporate account requires 3 fields
+	badOwner := env.doJSON(t, bossCookies, http.MethodPost, "/api/projects", map[string]any{
+		"name":              "非法负责人测试",
+		"owner_id":          bossID, // not leader
+		"new_customer_name": "客户X",
+		"project_date":      "2026-12-01",
+		"initial_quote":     "1000.00",
+	})
+	if badOwner.Code != http.StatusBadRequest {
+		t.Fatalf("expected non-leader owner rejected, got %d", badOwner.Code)
+	}
+	badMember := env.doJSON(t, leaderCookies, http.MethodPost, "/api/projects", map[string]any{
+		"name":              "非法参与业务员测试",
+		"owner_id":          leaderID,
+		"member_ids":        []uint{hrID}, // not sales
+		"new_customer_name": "客户X",
+		"project_date":      "2026-12-01",
+		"initial_quote":     "1000.00",
+	})
+	if badMember.Code != http.StatusBadRequest {
+		t.Fatalf("expected non-sales member rejected, got %d", badMember.Code)
+	}
+	badCorp := env.doJSON(t, leaderCookies, http.MethodPost, "/api/projects", map[string]any{
+		"name":              "缺少对公三要素测试",
+		"owner_id":          leaderID,
+		"new_customer_name": "客户X",
+		"project_date":      "2026-12-01",
+		"initial_quote":     "1000.00",
+		"payment_accounts": []map[string]any{
+			{"supplier_name": "对公测试", "channel_id": corpChID, "account_info": "只写了文本没写开户行"},
+		},
+	})
+	if badCorp.Code != http.StatusBadRequest {
+		t.Fatalf("expected corporate account missing bank_name/account/payee to fail, got %d", badCorp.Code)
+	}
+
+	// 7. Exported Excel statuses must be Chinese (no raw English 'active'/'completed'/'paid')
+	expRes := env.doJSON(t, financeCookies, http.MethodGet, "/api/excel/export/projects", nil)
+	xf, err := excelize.OpenReader(bytes.NewReader(expRes.Body.Bytes()))
+	if err != nil {
+		t.Fatalf("open exported projects xlsx: %v", err)
+	}
+	rows, _ := xf.GetRows("项目总台账")
+	foundChineseStatus := false
+	for idx, r := range rows {
+		if idx == 0 || len(r) < 17 {
+			continue
+		}
+		if r[6] == "active" || r[6] == "completed" || r[16] == "unpaid" || r[16] == "partial" || r[16] == "full" {
+			t.Fatalf("found untranslated English status in Excel export row %d: status=%q receipt=%q", idx, r[6], r[16])
+		}
+		if r[6] == "执行中" || r[6] == "已完成" {
+			foundChineseStatus = true
+		}
+	}
+	if !foundChineseStatus {
+		t.Fatalf("expected Chinese statuses in exported projects Excel")
 	}
 }

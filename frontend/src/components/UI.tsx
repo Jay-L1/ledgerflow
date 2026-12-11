@@ -56,13 +56,13 @@ export const Modal: React.FC<{
   if (!open) return null;
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4"
-      style={{ background: 'rgba(24, 32, 44, 0.32)', backdropFilter: 'blur(2px)' }}
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 anim-backdrop"
+      style={{ background: 'var(--c-backdrop)', backdropFilter: 'blur(3px)' }}
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className={`surface-card w-full ${widthClass} max-h-[90vh] flex flex-col overflow-hidden`}>
+      <div className={`surface-card anim-modal w-full ${widthClass} max-h-[90vh] flex flex-col overflow-hidden`}>
         <div
           className="px-6 py-4 flex items-center justify-between border-b shrink-0"
           style={{ borderColor: 'var(--c-hairline)' }}
@@ -73,7 +73,7 @@ export const Modal: React.FC<{
           <button
             type="button"
             onClick={onClose}
-            className="w-8 h-8 rounded-lg flex items-center justify-center cursor-pointer transition-colors hover:bg-[#F1F3F6]"
+            className="icon-btn w-8 h-8"
             style={{ color: 'var(--c-text-3)' }}
             aria-label="关闭弹窗"
           >

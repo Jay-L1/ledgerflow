@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Search, Plus, Download, Trash2 } from 'lucide-react';
@@ -6,6 +6,22 @@ import { apiFetch, fmtMoney, fmtPercent, fmtDate } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { Project, DocLink, FileItem } from '../types';
 import { Modal, StatusPill, RECEIPT_STATUS_META, FileUploader, DocLinksEditor } from '../components/UI';
+import { CustomSelect } from '../components/CustomSelect';
+import { DatePicker } from '../components/DatePicker';
+import { MultiSelect } from '../components/MultiSelect';
+import { SegmentedTabs } from '../components/SegmentedTabs';
+
+interface InlineAccountDraft {
+  supplier_name: string;
+  channel_id: number;
+  bank_name: string;
+  bank_account_no: string;
+  payee_name: string;
+  account_info: string;
+  save_to_library: boolean;
+}
+
+const isCorporateChannel = (name?: string) => Boolean(name && name.includes('对公'));
 
 export const ProjectsPage: React.FC = () => {
   const { hasRole, user } = useAuth();
@@ -13,17 +29,16 @@ export const ProjectsPage: React.FC = () => {
   const qc = useQueryClient();
 
   const [kw, setKw] = useState('');
-  const [status, setStatus] = useState('all');
-  const [lossOnly, setLossOnly] = useState(false);
+  const [filterTab, setFilterTab] = useState<'all' | 'active' | 'completed' | 'loss'>('all');
   const [createOpen, setCreateOpen] = useState(false);
 
   const queryParams = new URLSearchParams();
   if (kw.trim()) queryParams.set('q', kw.trim());
-  if (status !== 'all') queryParams.set('status', status);
-  if (lossOnly) queryParams.set('loss_only', '1');
+  if (filterTab === 'active' || filterTab === 'completed') queryParams.set('status', filterTab);
+  if (filterTab === 'loss') queryParams.set('loss_only', '1');
 
   const { data, isLoading } = useQuery({
-    queryKey: ['projects', kw, status, lossOnly],
+    queryKey: ['projects', kw, filterTab],
     queryFn: () => apiFetch<{ items: Project[]; summary: any }>(`/api/projects?${queryParams.toString()}`),
   });
 
@@ -32,11 +47,21 @@ export const ProjectsPage: React.FC = () => {
     queryFn: () => apiFetch<any>('/api/meta/options'),
   });
 
+  // V2 Rule #1: Project owner MUST be `leader`, participating members MUST be `sales`
+  const leaders = useMemo(
+    () => (meta?.users || []).filter((u: any) => u.roles?.includes('leader')),
+    [meta?.users]
+  );
+  const salesUsersAll = useMemo(
+    () => (meta?.users || []).filter((u: any) => u.roles?.includes('sales')),
+    [meta?.users]
+  );
+
   // Create Project Form State
   const [form, setForm] = useState({
     name: '',
     department_id: user?.department_id || 0,
-    owner_id: user?.id || 0,
+    owner_id: 0,
     member_ids: [] as number[],
     customer_id: 0,
     new_customer_name: '',
@@ -49,18 +74,57 @@ export const ProjectsPage: React.FC = () => {
   const [createNewCust, setCreateNewCust] = useState(false);
   const [attachments, setAttachments] = useState<FileItem[]>([]);
   const [docLinks, setDocLinks] = useState<DocLink[]>([]);
-  const [accounts, setAccounts] = useState<
-    { supplier_name: string; channel_id: number; account_info: string; save_to_library: boolean }[]
-  >([]);
+  const [accounts, setAccounts] = useState<InlineAccountDraft[]>([]);
   const [formErr, setFormErr] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
-  const leaders = (meta?.users || []).filter((u: any) => u.roles?.includes('leader') || u.roles?.includes('boss'));
-  const salesUsers = (meta?.users || []).filter((u: any) => u.id !== Number(form.owner_id));
+  const openCreateModal = () => {
+    setFormErr('');
+    const defaultOwner =
+      leaders.find((l: any) => l.id === user?.id)?.id || leaders[0]?.id || 0;
+    const ownerObj = leaders.find((l: any) => l.id === defaultOwner);
+    setForm({
+      name: '',
+      department_id: ownerObj?.department_id || user?.department_id || 0,
+      owner_id: defaultOwner,
+      member_ids: [],
+      customer_id: 0,
+      new_customer_name: '',
+      new_customer_company: '',
+      group_chat_name: '',
+      project_date: new Date().toISOString().slice(0, 10),
+      initial_quote: '0.00',
+      remark: '',
+    });
+    setCreateNewCust(false);
+    setAttachments([]);
+    setDocLinks([]);
+    setAccounts([]);
+    setCreateOpen(true);
+  };
+
+  const salesUsers = useMemo(
+    () => salesUsersAll.filter((u: any) => u.id !== Number(form.owner_id)),
+    [salesUsersAll, form.owner_id]
+  );
+
+  const channelMap = useMemo(() => {
+    const m = new Map<number, any>();
+    (meta?.channels || []).forEach((ch: any) => m.set(ch.id, ch));
+    return m;
+  }, [meta?.channels]);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormErr('');
+    if (!form.owner_id) {
+      setFormErr('请选择一位业务组长作为项目负责人');
+      return;
+    }
+    if (!createNewCust && !form.customer_id) {
+      setFormErr('请选择客户或切换为快速新建客户');
+      return;
+    }
     setSubmitting(true);
     try {
       const payload: any = {
@@ -86,15 +150,6 @@ export const ProjectsPage: React.FC = () => {
     } finally {
       setSubmitting(false);
     }
-  };
-
-  const toggleMember = (uid: number) => {
-    setForm((prev) => ({
-      ...prev,
-      member_ids: prev.member_ids.includes(uid)
-        ? prev.member_ids.filter((id) => id !== uid)
-        : [...prev.member_ids, uid],
-    }));
   };
 
   const items = data?.items || [];
@@ -126,14 +181,7 @@ export const ProjectsPage: React.FC = () => {
             <span>导出 Excel</span>
           </a>
           {hasRole('leader', 'boss') && (
-            <button
-              type="button"
-              onClick={() => {
-                setFormErr('');
-                setCreateOpen(true);
-              }}
-              className="btn-primary"
-            >
+            <button type="button" onClick={openCreateModal} className="btn-primary">
               <Plus size={15} strokeWidth={1.75} />
               <span>新建项目</span>
             </button>
@@ -142,52 +190,21 @@ export const ProjectsPage: React.FC = () => {
       </div>
 
       <div className="surface-card overflow-hidden">
-        {/* Filter Bar + Aggregate Strip */}
+        {/* Style 4A Sliding Segmented Tabs + Aggregate Strip (Loss tab stays red!) */}
         <div
           className="px-5 py-3 flex flex-wrap items-center justify-between gap-4 border-b"
           style={{ borderColor: 'var(--c-hairline)' }}
         >
-          <div className="flex flex-wrap items-center gap-1" role="tablist" aria-label="项目状态筛选">
-            {[
-              { id: 'all', label: '全部' },
-              { id: 'active', label: '执行中' },
-              { id: 'completed', label: '已完成' },
-            ].map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={!lossOnly && status === tab.id}
-                onClick={() => {
-                  setLossOnly(false);
-                  setStatus(tab.id);
-                }}
-                className="px-3 py-1.5 text-xs font-medium rounded-full cursor-pointer transition-colors"
-                style={{
-                  background: !lossOnly && status === tab.id ? 'var(--c-primary-soft)' : 'transparent',
-                  color: !lossOnly && status === tab.id ? 'var(--c-primary)' : 'var(--c-text-2)',
-                }}
-              >
-                {tab.label}
-              </button>
-            ))}
-            <button
-              type="button"
-              role="tab"
-              aria-selected={lossOnly}
-              onClick={() => {
-                setLossOnly(true);
-                setStatus('all');
-              }}
-              className="px-3 py-1.5 text-xs font-medium rounded-full cursor-pointer transition-colors"
-              style={{
-                background: lossOnly ? 'var(--c-neg-soft)' : 'transparent',
-                color: lossOnly ? 'var(--c-neg)' : 'var(--c-text-2)',
-              }}
-            >
-              亏损项目
-            </button>
-          </div>
+          <SegmentedTabs
+            value={filterTab}
+            onChange={setFilterTab}
+            items={[
+              { key: 'all', label: '全部' },
+              { key: 'active', label: '执行中' },
+              { key: 'completed', label: '已完成' },
+              { key: 'loss', label: '亏损项目', tone: 'neg' },
+            ]}
+          />
 
           {summary && (
             <div className="flex flex-wrap items-center gap-5 text-xs num" style={{ color: 'var(--c-text-3)' }}>
@@ -369,12 +386,9 @@ export const ProjectsPage: React.FC = () => {
               <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--c-text-2)' }}>
                 立项日期 *
               </label>
-              <input
-                type="date"
-                required
-                className="field-input num"
+              <DatePicker
                 value={form.project_date}
-                onChange={(e) => setForm({ ...form, project_date: e.target.value })}
+                onChange={(v) => setForm({ ...form, project_date: v })}
               />
             </div>
 
@@ -397,42 +411,43 @@ export const ProjectsPage: React.FC = () => {
               <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--c-text-2)' }}>
                 所属小组 *
               </label>
-              <select
-                className="field-input"
-                value={form.department_id}
-                onChange={(e) => setForm({ ...form, department_id: Number(e.target.value) })}
-              >
-                <option value={0}>自动匹配负责人所在小组</option>
-                {(meta?.departments || []).map((d: any) => (
-                  <option key={d.id} value={d.id}>
-                    {d.name}
-                  </option>
-                ))}
-              </select>
+              <CustomSelect
+                value={String(form.department_id)}
+                onChange={(v) => setForm({ ...form, department_id: Number(v) })}
+                searchable={false}
+                options={[
+                  { value: '0', label: '自动匹配负责人所在小组' },
+                  ...(meta?.departments || []).map((d: any) => ({
+                    value: String(d.id),
+                    label: d.name,
+                  })),
+                ]}
+              />
             </div>
 
             <div>
               <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--c-text-2)' }}>
-                负责人（业务组长）*
+                负责人（仅限业务组长）*
               </label>
-              <select
-                className="field-input"
-                value={form.owner_id}
-                onChange={(e) => {
-                  const oid = Number(e.target.value);
+              <CustomSelect
+                value={String(form.owner_id)}
+                placeholder="请选择业务组长"
+                onChange={(v) => {
+                  const oid = Number(v);
+                  const chosen = leaders.find((l: any) => l.id === oid);
                   setForm((prev) => ({
                     ...prev,
                     owner_id: oid,
+                    department_id: chosen?.department_id || prev.department_id,
                     member_ids: prev.member_ids.filter((id) => id !== oid),
                   }));
                 }}
-              >
-                {leaders.map((u: any) => (
-                  <option key={u.id} value={u.id}>
-                    {u.real_name}
-                  </option>
-                ))}
-              </select>
+                options={leaders.map((u: any) => ({
+                  value: String(u.id),
+                  label: u.real_name,
+                  description: u.department?.name ? `${u.department.name} · 业务组长` : '业务组长',
+                }))}
+              />
             </div>
 
             <div className="sm:col-span-2">
@@ -466,20 +481,18 @@ export const ProjectsPage: React.FC = () => {
                   />
                 </div>
               ) : (
-                <select
-                  required
-                  className="field-input"
-                  value={form.customer_id}
-                  onChange={(e) => setForm({ ...form, customer_id: Number(e.target.value) })}
-                >
-                  <option value={0}>请选择客户</option>
-                  {(meta?.customers || []).map((c: any) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                      {c.company_name ? `（${c.company_name}）` : ''}
-                    </option>
-                  ))}
-                </select>
+                <CustomSelect
+                  value={form.customer_id ? String(form.customer_id) : ''}
+                  placeholder="请选择客户"
+                  searchable
+                  searchPlaceholder="搜索客户简称或公司名..."
+                  onChange={(v) => setForm({ ...form, customer_id: Number(v) })}
+                  options={(meta?.customers || []).map((c: any) => ({
+                    value: String(c.id),
+                    label: c.name,
+                    description: c.company_name || undefined,
+                  }))}
+                />
               )}
             </div>
 
@@ -509,31 +522,23 @@ export const ProjectsPage: React.FC = () => {
 
             <div className="sm:col-span-2">
               <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--c-text-2)' }}>
-                参与业务员（可多选，用于组员提成计提）
+                参与业务员（仅限组员，可多选，用于组员提成计提）
               </label>
-              <div className="flex flex-wrap gap-1.5">
-                {salesUsers.map((u: any) => {
-                  const selected = form.member_ids.includes(u.id);
-                  return (
-                    <button
-                      key={u.id}
-                      type="button"
-                      onClick={() => toggleMember(u.id)}
-                      className="px-2.5 py-1 rounded-[8px] text-xs cursor-pointer transition-colors"
-                      style={{
-                        background: selected ? 'var(--c-primary-soft)' : 'var(--c-elevated)',
-                        color: selected ? 'var(--c-primary)' : 'var(--c-text-2)',
-                      }}
-                    >
-                      {u.real_name}
-                    </button>
-                  );
-                })}
-              </div>
+              <MultiSelect
+                values={form.member_ids.map(String)}
+                onChange={(vals) => setForm({ ...form, member_ids: vals.map(Number) })}
+                placeholder="点击选择参与该项目的组员"
+                emptyText="暂无可选组员"
+                options={salesUsers.map((u: any) => ({
+                  value: String(u.id),
+                  label: u.real_name,
+                  sublabel: u.department?.name || '未分组',
+                }))}
+              />
             </div>
 
-            {/* Optional Initial Payment Accounts */}
-            <div className="sm:col-span-2 space-y-2 pt-2 border-t" style={{ borderColor: 'var(--c-hairline)' }}>
+            {/* Optional Initial Payment Accounts (V2 Rule #3: Corporate requires 3 bank fields) */}
+            <div className="sm:col-span-2 space-y-2.5 pt-2 border-t" style={{ borderColor: 'var(--c-hairline)' }}>
               <div className="flex items-center justify-between">
                 <label className="text-xs font-medium" style={{ color: 'var(--c-text-2)' }}>
                   项目付款账户（可选，可立项后随时维护）
@@ -546,6 +551,9 @@ export const ProjectsPage: React.FC = () => {
                       {
                         supplier_name: '',
                         channel_id: meta?.channels?.[0]?.id || 1,
+                        bank_name: '',
+                        bank_account_no: '',
+                        payee_name: '',
                         account_info: '',
                         save_to_library: false,
                       },
@@ -557,57 +565,107 @@ export const ProjectsPage: React.FC = () => {
                   + 添加付款账户
                 </button>
               </div>
-              {accounts.map((acc, idx) => (
-                <div
-                  key={idx}
-                  className="p-3 rounded-[10px] grid grid-cols-1 sm:grid-cols-12 gap-2 items-center"
-                  style={{ background: 'var(--c-elevated)' }}
-                >
-                  <input
-                    className="field-input sm:col-span-4"
-                    placeholder="供应商/收款方"
-                    value={acc.supplier_name}
-                    onChange={(e) => {
-                      const next = [...accounts];
-                      next[idx].supplier_name = e.target.value;
-                      setAccounts(next);
-                    }}
-                  />
-                  <select
-                    className="field-input sm:col-span-3"
-                    value={acc.channel_id}
-                    onChange={(e) => {
-                      const next = [...accounts];
-                      next[idx].channel_id = Number(e.target.value);
-                      setAccounts(next);
-                    }}
+              {accounts.map((acc, idx) => {
+                const ch = channelMap.get(acc.channel_id);
+                const isCorp = isCorporateChannel(ch?.name);
+                return (
+                  <div
+                    key={idx}
+                    className="p-3 rounded-[12px] space-y-2.5"
+                    style={{ background: 'var(--c-elevated)' }}
                   >
-                    {(meta?.channels || []).map((ch: any) => (
-                      <option key={ch.id} value={ch.id}>
-                        {ch.name}
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    className="field-input sm:col-span-4"
-                    placeholder="账号/开户行/备注"
-                    value={acc.account_info}
-                    onChange={(e) => {
-                      const next = [...accounts];
-                      next[idx].account_info = e.target.value;
-                      setAccounts(next);
-                    }}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setAccounts(accounts.filter((_, i) => i !== idx))}
-                    className="sm:col-span-1 flex justify-center cursor-pointer"
-                    style={{ color: 'var(--c-text-3)' }}
-                  >
-                    <Trash2 size={14} strokeWidth={1.5} />
-                  </button>
-                </div>
-              ))}
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+                      <input
+                        className="field-input sm:col-span-6"
+                        placeholder="供应商 / 收款方名称 *"
+                        value={acc.supplier_name}
+                        onChange={(e) => {
+                          const next = [...accounts];
+                          next[idx].supplier_name = e.target.value;
+                          setAccounts(next);
+                        }}
+                      />
+                      <div className="sm:col-span-5">
+                        <CustomSelect
+                          value={String(acc.channel_id)}
+                          searchable={false}
+                          onChange={(v) => {
+                            const next = [...accounts];
+                            next[idx].channel_id = Number(v);
+                            setAccounts(next);
+                          }}
+                          options={(meta?.channels || []).map((c: any) => ({
+                            value: String(c.id),
+                            label: c.name,
+                            description:
+                              c.is_flex_employment || Number(c.fee_rate) > 0
+                                ? `含手续费 ${fmtPercent(c.fee_rate, true)}`
+                                : undefined,
+                          }))}
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setAccounts(accounts.filter((_, i) => i !== idx))}
+                        className="icon-btn sm:col-span-1 h-8 w-8 mx-auto"
+                        style={{ color: 'var(--c-text-3)' }}
+                        aria-label="删除账户"
+                      >
+                        <Trash2 size={14} strokeWidth={1.5} />
+                      </button>
+                    </div>
+
+                    {isCorp ? (
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                        <input
+                          required
+                          className="field-input"
+                          placeholder="收款人全称 *"
+                          value={acc.payee_name}
+                          onChange={(e) => {
+                            const next = [...accounts];
+                            next[idx].payee_name = e.target.value;
+                            setAccounts(next);
+                          }}
+                        />
+                        <input
+                          required
+                          className="field-input"
+                          placeholder="开户行 *"
+                          value={acc.bank_name}
+                          onChange={(e) => {
+                            const next = [...accounts];
+                            next[idx].bank_name = e.target.value;
+                            setAccounts(next);
+                          }}
+                        />
+                        <input
+                          required
+                          className="field-input mono"
+                          placeholder="银行账号 *"
+                          value={acc.bank_account_no}
+                          onChange={(e) => {
+                            const next = [...accounts];
+                            next[idx].bank_account_no = e.target.value;
+                            setAccounts(next);
+                          }}
+                        />
+                      </div>
+                    ) : (
+                      <input
+                        className="field-input"
+                        placeholder="收款账号或备注信息（文本）"
+                        value={acc.account_info}
+                        onChange={(e) => {
+                          const next = [...accounts];
+                          next[idx].account_info = e.target.value;
+                          setAccounts(next);
+                        }}
+                      />
+                    )}
+                  </div>
+                );
+              })}
             </div>
 
             <div className="sm:col-span-2 space-y-2">

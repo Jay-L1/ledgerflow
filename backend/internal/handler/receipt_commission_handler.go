@@ -300,7 +300,7 @@ func (s *Server) MyCommissions(c *gin.Context) {
 }
 
 func (s *Server) ListCommissionBatches(c *gin.Context) {
-	q := s.DB.Preload("Items.User").Preload("Items.Project")
+	q := s.DB.Preload("Items.User.Department").Preload("Items.Project.Department")
 	if bt := c.Query("batch_type"); bt != "" && bt != "all" {
 		q = q.Where("batch_type = ?", bt)
 	}

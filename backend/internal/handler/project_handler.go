@@ -136,6 +136,9 @@ func (s *Server) CreateProject(c *gin.Context) {
 			SupplierID    *uint  `json:"supplier_id"`
 			SupplierName  string `json:"supplier_name"`
 			ChannelID     uint   `json:"channel_id"`
+			BankName      string `json:"bank_name"`
+			BankAccountNo string `json:"bank_account_no"`
+			PayeeName     string `json:"payee_name"`
 			AccountInfo   string `json:"account_info"`
 			QRAttachments string `json:"qr_attachments"`
 			Remark        string `json:"remark"`
@@ -162,17 +165,26 @@ func (s *Server) CreateProject(c *gin.Context) {
 
 	ownerID := req.OwnerID
 	if ownerID == 0 {
-		ownerID = u.ID
+		if u.HasRole(domain.RoleLeader) {
+			ownerID = u.ID
+		} else {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "请选择一位业务组长作为项目负责人"})
+			return
+		}
 	}
+	// V2 Rule #1: Project owner must have role `leader`
+	if !s.userHasRole(ownerID, domain.RoleLeader) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "项目负责人只能选择业务组长"})
+		return
+	}
+
 	deptID := req.DepartmentID
 	if deptID == 0 {
-		if u.DepartmentID != nil {
+		var owner model.User
+		if err := s.DB.First(&owner, ownerID).Error; err == nil && owner.DepartmentID != nil {
+			deptID = *owner.DepartmentID
+		} else if u.DepartmentID != nil {
 			deptID = *u.DepartmentID
-		} else {
-			var owner model.User
-			if err := s.DB.First(&owner, ownerID).Error; err == nil && owner.DepartmentID != nil {
-				deptID = *owner.DepartmentID
-			}
 		}
 	}
 	if deptID == 0 {
@@ -182,10 +194,17 @@ func (s *Server) CreateProject(c *gin.Context) {
 		}
 	}
 
-	// Rule #1: Owner cannot simultaneously be in participating members list (prevents double commission)
+	// Rule #1 & V2 Rule #1: Owner cannot simultaneously be member; participating members must have role `sales`
 	for _, mid := range req.MemberIDs {
+		if mid == 0 {
+			continue
+		}
 		if mid == ownerID {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "项目负责人不可同时加入参与业务员列表，避免重复计提"})
+			return
+		}
+		if !s.userHasRole(mid, domain.RoleSales) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "参与业务员只能选择具备组员（业务员）角色的员工"})
 			return
 		}
 	}
@@ -273,6 +292,10 @@ func (s *Server) CreateProject(c *gin.Context) {
 			if strings.TrimSpace(acc.SupplierName) == "" || acc.ChannelID == 0 {
 				continue
 			}
+			bankName, bankAccNo, payeeName, accInfo, normErr := s.normalizePaymentAccountFields(tx, acc.ChannelID, acc.BankName, acc.BankAccountNo, acc.PayeeName, acc.AccountInfo)
+			if normErr != nil {
+				return normErr
+			}
 			supID := acc.SupplierID
 			if acc.SaveToLibrary && supID == nil {
 				var existingSup model.Supplier
@@ -283,7 +306,7 @@ func (s *Server) CreateProject(c *gin.Context) {
 					newSup := model.Supplier{
 						Name:             strings.TrimSpace(acc.SupplierName),
 						DefaultChannelID: &chID,
-						AccountInfo:      acc.AccountInfo,
+						AccountInfo:      accInfo,
 						QRAttachments:    defaultJSON(acc.QRAttachments),
 						Status:           "active",
 					}
@@ -297,7 +320,10 @@ func (s *Server) CreateProject(c *gin.Context) {
 				SupplierID:    supID,
 				SupplierName:  strings.TrimSpace(acc.SupplierName),
 				ChannelID:     acc.ChannelID,
-				AccountInfo:   acc.AccountInfo,
+				BankName:      bankName,
+				BankAccountNo: bankAccNo,
+				PayeeName:     payeeName,
+				AccountInfo:   accInfo,
 				QRAttachments: defaultJSON(acc.QRAttachments),
 				Remark:        acc.Remark,
 				Status:        "active",
@@ -340,7 +366,7 @@ func (s *Server) GetProjectDetail(c *gin.Context) {
 	s.DB.Preload("Channel").Where("project_id = ?", proj.ID).Order("status ASC, id DESC").Find(&accounts)
 
 	var payments []model.PaymentRequest
-	s.DB.Preload("Applicant").Preload("ApprovalLogs.Operator").Where("project_id = ?", proj.ID).Order("id DESC").Find(&payments)
+	s.DB.Preload("PaymentAccount").Preload("Applicant").Preload("ApprovalLogs.Operator").Where("project_id = ?", proj.ID).Order("id DESC").Find(&payments)
 
 	var quoteLogs []model.ProjectQuoteLog
 	s.DB.Preload("Operator").Where("project_id = ?", proj.ID).Order("id DESC").Find(&quoteLogs)
@@ -401,12 +427,23 @@ func (s *Server) UpdateProject(c *gin.Context) {
 
 	nextOwnerID := proj.OwnerID
 	if req.OwnerID != nil && *req.OwnerID > 0 {
+		if !s.userHasRole(*req.OwnerID, domain.RoleLeader) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "项目负责人只能选择业务组长"})
+			return
+		}
 		nextOwnerID = *req.OwnerID
 	}
 	if req.MemberIDs != nil {
 		for _, mid := range *req.MemberIDs {
+			if mid == 0 {
+				continue
+			}
 			if mid == nextOwnerID {
 				c.JSON(http.StatusBadRequest, gin.H{"error": "项目负责人不可同时加入参与业务员列表"})
+				return
+			}
+			if !s.userHasRole(mid, domain.RoleSales) {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "参与业务员只能选择具备组员（业务员）角色的员工"})
 				return
 			}
 		}
@@ -551,6 +588,9 @@ func (s *Server) CreateProjectPaymentAccount(c *gin.Context) {
 		SupplierID    *uint  `json:"supplier_id"`
 		SupplierName  string `json:"supplier_name" binding:"required"`
 		ChannelID     uint   `json:"channel_id" binding:"required"`
+		BankName      string `json:"bank_name"`
+		BankAccountNo string `json:"bank_account_no"`
+		PayeeName     string `json:"payee_name"`
 		AccountInfo   string `json:"account_info"`
 		QRAttachments string `json:"qr_attachments"`
 		Remark        string `json:"remark"`
@@ -558,6 +598,12 @@ func (s *Server) CreateProjectPaymentAccount(c *gin.Context) {
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "请填写供应商名称与付款渠道"})
+		return
+	}
+
+	bankName, bankAccNo, payeeName, accInfo, normErr := s.normalizePaymentAccountFields(s.DB, req.ChannelID, req.BankName, req.BankAccountNo, req.PayeeName, req.AccountInfo)
+	if normErr != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": normErr.Error()})
 		return
 	}
 
@@ -571,7 +617,7 @@ func (s *Server) CreateProjectPaymentAccount(c *gin.Context) {
 			sup := model.Supplier{
 				Name:             strings.TrimSpace(req.SupplierName),
 				DefaultChannelID: &chID,
-				AccountInfo:      req.AccountInfo,
+				AccountInfo:      accInfo,
 				QRAttachments:    defaultJSON(req.QRAttachments),
 				Status:           "active",
 			}
@@ -586,7 +632,10 @@ func (s *Server) CreateProjectPaymentAccount(c *gin.Context) {
 		SupplierID:    supID,
 		SupplierName:  strings.TrimSpace(req.SupplierName),
 		ChannelID:     req.ChannelID,
-		AccountInfo:   req.AccountInfo,
+		BankName:      bankName,
+		BankAccountNo: bankAccNo,
+		PayeeName:     payeeName,
+		AccountInfo:   accInfo,
 		QRAttachments: defaultJSON(req.QRAttachments),
 		Remark:        req.Remark,
 		Status:        "active",
@@ -618,6 +667,9 @@ func (s *Server) UpdateProjectPaymentAccount(c *gin.Context) {
 	var req struct {
 		SupplierName  *string `json:"supplier_name"`
 		ChannelID     *uint   `json:"channel_id"`
+		BankName      *string `json:"bank_name"`
+		BankAccountNo *string `json:"bank_account_no"`
+		PayeeName     *string `json:"payee_name"`
 		AccountInfo   *string `json:"account_info"`
 		QRAttachments *string `json:"qr_attachments"`
 		Remark        *string `json:"remark"`
@@ -631,11 +683,37 @@ func (s *Server) UpdateProjectPaymentAccount(c *gin.Context) {
 	if req.SupplierName != nil {
 		updates["supplier_name"] = strings.TrimSpace(*req.SupplierName)
 	}
+	chID := acc.ChannelID
 	if req.ChannelID != nil {
-		updates["channel_id"] = *req.ChannelID
+		chID = *req.ChannelID
+		updates["channel_id"] = chID
 	}
-	if req.AccountInfo != nil {
-		updates["account_info"] = *req.AccountInfo
+	if req.ChannelID != nil || req.BankName != nil || req.BankAccountNo != nil || req.PayeeName != nil || req.AccountInfo != nil {
+		bName := acc.BankName
+		if req.BankName != nil {
+			bName = *req.BankName
+		}
+		bAcc := acc.BankAccountNo
+		if req.BankAccountNo != nil {
+			bAcc = *req.BankAccountNo
+		}
+		pName := acc.PayeeName
+		if req.PayeeName != nil {
+			pName = *req.PayeeName
+		}
+		aInfo := acc.AccountInfo
+		if req.AccountInfo != nil {
+			aInfo = *req.AccountInfo
+		}
+		bankName, bankAccNo, payeeName, accInfo, normErr := s.normalizePaymentAccountFields(s.DB, chID, bName, bAcc, pName, aInfo)
+		if normErr != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": normErr.Error()})
+			return
+		}
+		updates["bank_name"] = bankName
+		updates["bank_account_no"] = bankAccNo
+		updates["payee_name"] = payeeName
+		updates["account_info"] = accInfo
 	}
 	if req.QRAttachments != nil {
 		updates["qr_attachments"] = *req.QRAttachments
@@ -958,6 +1036,34 @@ func (s *Server) ReopenProject(c *gin.Context) {
 
 	service.WriteAudit(s.DB, u.ID, "project", "reopen", "project", proj.ID, gin.H{"reason": req.Reason}, c.ClientIP())
 	c.JSON(http.StatusOK, gin.H{"ok": true})
+}
+
+func (s *Server) userHasRole(userID uint, roleCode string) bool {
+	var cnt int64
+	s.DB.Model(&model.UserRole{}).Where("user_id = ? AND role_code = ?", userID, roleCode).Count(&cnt)
+	return cnt > 0
+}
+
+func isCorporateChannelName(name string) bool {
+	return strings.Contains(name, "对公")
+}
+
+func (s *Server) normalizePaymentAccountFields(tx *gorm.DB, channelID uint, bankName, bankAccNo, payeeName, accountInfo string) (string, string, string, string, error) {
+	var ch model.PaymentChannel
+	if err := tx.First(&ch, channelID).Error; err != nil {
+		return "", "", "", "", errors.New("所选付款渠道不存在")
+	}
+	if isCorporateChannelName(ch.Name) {
+		b := strings.TrimSpace(bankName)
+		a := strings.TrimSpace(bankAccNo)
+		p := strings.TrimSpace(payeeName)
+		if b == "" || a == "" || p == "" {
+			return "", "", "", "", errors.New("选择对公渠道时，开户行、银行账号、收款人全称均为必填项")
+		}
+		summary := fmt.Sprintf("收款人：%s | 开户行：%s | 账号：%s", p, b, a)
+		return b, a, p, summary, nil
+	}
+	return "", "", "", strings.TrimSpace(accountInfo), nil
 }
 
 func defaultJSON(s string) string {

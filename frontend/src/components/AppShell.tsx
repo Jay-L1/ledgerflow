@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   LayoutGrid,
@@ -16,15 +16,21 @@ import {
   X,
   KeyRound,
   CheckCheck,
+  Sun,
+  Moon,
+  Loader2,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useTheme } from '../context/ThemeContext';
 import { apiFetch, fmtDate } from '../api/client';
 import { NotificationItem } from '../types';
 import { Modal, ROLE_LABELS } from './UI';
 
 export const AppShell: React.FC = () => {
-  const { user, hasRole, logout } = useAuth();
+  const { user, hasRole, logout, setAuthUser } = useAuth();
+  const { isDark, toggleTheme } = useTheme();
   const navigate = useNavigate();
+  const location = useLocation();
   const qc = useQueryClient();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
@@ -32,22 +38,26 @@ export const AppShell: React.FC = () => {
   const [oldPw, setOldPw] = useState('');
   const [newPw, setNewPw] = useState('');
   const [pwMsg, setPwMsg] = useState('');
+  const [loggingOut, setLoggingOut] = useState(false);
 
   const { data: notifData } = useQuery({
     queryKey: ['notifications'],
     queryFn: () => apiFetch<{ items: NotificationItem[]; unread: number }>('/api/notifications'),
     refetchInterval: 30_000,
+    enabled: !loggingOut,
   });
 
   const { data: dashMeta } = useQuery({
     queryKey: ['dashboard', 'overview'],
     queryFn: () => apiFetch<any>('/api/dashboard/overview'),
     staleTime: 20_000,
+    enabled: !loggingOut,
   });
 
   const unread = notifData?.unread ?? 0;
   const pendingReview = dashMeta?.kpi?.pending_review ?? 0;
 
+  // V2 Rule #11: System Settings is exclusively open to Admin (boss)
   const navItems = [
     { to: '/', label: '经营概览', icon: LayoutGrid, show: true, end: true },
     { to: '/projects', label: '项目台账', icon: FolderKanban, show: true },
@@ -66,7 +76,7 @@ export const AppShell: React.FC = () => {
       to: '/settings',
       label: '系统设置',
       icon: SlidersHorizontal,
-      show: hasRole('boss', 'finance', 'hr'),
+      show: hasRole('boss'),
     },
   ].filter((n) => n.show);
 
@@ -84,6 +94,21 @@ export const AppShell: React.FC = () => {
     qc.invalidateQueries({ queryKey: ['notifications'] });
   };
 
+  // V2 Rule #12: Smooth full-screen transition animation before redirecting to login
+  const handleLogout = async () => {
+    if (loggingOut) return;
+    setLoggingOut(true);
+    setNotifOpen(false);
+    setMobileOpen(false);
+    const minWait = new Promise((r) => setTimeout(r, 620));
+    try {
+      await Promise.all([logout(), minWait]);
+    } catch {
+      await minWait;
+    }
+    navigate('/login', { replace: true });
+  };
+
   const handleChangePassword = async (e: React.FormEvent) => {
     e.preventDefault();
     setPwMsg('');
@@ -95,6 +120,11 @@ export const AppShell: React.FC = () => {
       setOldPw('');
       setNewPw('');
       setPwOpen(false);
+      // Plan 3 revokes all Redis tokens on password change -> smoothly redirect to login
+      setLoggingOut(true);
+      await new Promise((r) => setTimeout(r, 550));
+      setAuthUser(null);
+      navigate('/login', { replace: true });
     } catch (ex: any) {
       setPwMsg(ex?.message || '修改失败');
     }
@@ -120,7 +150,7 @@ export const AppShell: React.FC = () => {
           <button
             type="button"
             onClick={() => setMobileOpen(false)}
-            className="lg:hidden w-8 h-8 rounded-lg flex items-center justify-center"
+            className="lg:hidden icon-btn w-8 h-8"
             style={{ color: 'var(--c-text-3)' }}
             aria-label="关闭菜单"
           >
@@ -137,7 +167,7 @@ export const AppShell: React.FC = () => {
                 to={item.to}
                 end={item.end}
                 onClick={() => setMobileOpen(false)}
-                className="w-full px-3 py-2 rounded-[10px] flex items-center justify-between text-[13px] font-medium transition-colors"
+                className="w-full px-3 py-2 rounded-[10px] flex items-center justify-between text-[13px] font-medium transition-all duration-150"
                 style={({ isActive }) => ({
                   background: isActive ? 'var(--c-primary-soft)' : 'transparent',
                   color: isActive ? 'var(--c-primary)' : 'var(--c-text-2)',
@@ -174,7 +204,7 @@ export const AppShell: React.FC = () => {
 
       <div className="space-y-2">
         <div
-          className="p-3 rounded-[12px] flex items-center justify-between gap-2"
+          className="p-3 rounded-[12px] flex items-center justify-between gap-2 transition-colors"
           style={{ background: 'var(--c-elevated)' }}
         >
           <div className="flex items-center gap-2.5 min-w-0">
@@ -198,16 +228,16 @@ export const AppShell: React.FC = () => {
               type="button"
               onClick={() => setPwOpen(true)}
               title="修改密码"
-              className="w-7 h-7 rounded-lg flex items-center justify-center cursor-pointer hover:bg-white"
+              className="icon-btn w-7 h-7"
               style={{ color: 'var(--c-text-3)' }}
             >
               <KeyRound size={14} strokeWidth={1.5} />
             </button>
             <button
               type="button"
-              onClick={logout}
+              onClick={handleLogout}
               title="退出登录"
-              className="w-7 h-7 rounded-lg flex items-center justify-center cursor-pointer hover:bg-white"
+              className="icon-btn w-7 h-7"
               style={{ color: 'var(--c-text-3)' }}
             >
               <LogOut size={14} strokeWidth={1.5} />
@@ -219,10 +249,10 @@ export const AppShell: React.FC = () => {
   );
 
   return (
-    <div className="min-h-screen flex" style={{ background: 'var(--c-bg)' }}>
+    <div className="min-h-screen flex transition-colors duration-200" style={{ background: 'var(--c-bg)' }}>
       {/* Desktop Sidebar */}
       <aside
-        className="hidden lg:block w-56 shrink-0 sticky top-0 h-screen"
+        className="hidden lg:block w-56 shrink-0 sticky top-0 h-screen transition-colors duration-200"
         style={{ background: 'var(--c-sidebar)', borderRight: '1px solid var(--c-hairline)' }}
       >
         {SidebarContent}
@@ -231,8 +261,8 @@ export const AppShell: React.FC = () => {
       {/* Mobile Drawer */}
       {mobileOpen && (
         <div
-          className="fixed inset-0 z-50 lg:hidden flex"
-          style={{ background: 'rgba(24, 32, 44, 0.30)' }}
+          className="fixed inset-0 z-50 lg:hidden flex anim-backdrop"
+          style={{ background: 'var(--c-backdrop)' }}
           onClick={() => setMobileOpen(false)}
         >
           <aside
@@ -248,14 +278,14 @@ export const AppShell: React.FC = () => {
       {/* Main Column */}
       <div className="flex-1 flex flex-col min-w-0">
         <header
-          className="h-14 px-4 sm:px-6 flex items-center justify-between sticky top-0 z-30"
+          className="h-14 px-4 sm:px-6 flex items-center justify-between sticky top-0 z-30 transition-colors duration-200"
           style={{ background: 'var(--c-surface)', borderBottom: '1px solid var(--c-hairline)' }}
         >
           <div className="flex items-center gap-3">
             <button
               type="button"
               onClick={() => setMobileOpen(true)}
-              className="lg:hidden w-8 h-8 rounded-lg flex items-center justify-center cursor-pointer"
+              className="lg:hidden icon-btn w-8 h-8"
               style={{ color: 'var(--c-text-2)' }}
               aria-label="打开导航菜单"
             >
@@ -267,12 +297,23 @@ export const AppShell: React.FC = () => {
             </span>
           </div>
 
-          <div className="relative flex items-center gap-2">
+          <div className="relative flex items-center gap-1.5">
+            {/* Dark Mode Toggle (Soft Dusk Slate C) */}
+            <button
+              type="button"
+              onClick={toggleTheme}
+              title={isDark ? '切换为浅色雾蓝模式' : '切换为暗色海盐灰蓝模式'}
+              aria-label="切换明暗主题"
+              className="icon-btn px-2.5 h-8 gap-1.5 text-xs"
+            >
+              {isDark ? <Sun size={15} strokeWidth={1.5} /> : <Moon size={15} strokeWidth={1.5} />}
+              <span className="hidden sm:inline">{isDark ? '浅色' : '暗色'}</span>
+            </button>
+
             <button
               type="button"
               onClick={() => setNotifOpen((v) => !v)}
-              className="w-8 h-8 rounded-lg flex items-center justify-center relative cursor-pointer transition-colors hover:bg-[#F1F3F6]"
-              style={{ color: 'var(--c-text-2)' }}
+              className="icon-btn w-8 h-8 relative"
               aria-label="站内通知"
             >
               <Bell size={16} strokeWidth={1.5} />
@@ -285,7 +326,7 @@ export const AppShell: React.FC = () => {
             </button>
 
             {notifOpen && (
-              <div className="surface-card absolute right-0 top-11 w-80 sm:w-96 z-40 overflow-hidden">
+              <div className="pop-panel absolute right-0 top-11 w-80 sm:w-96 z-40 overflow-hidden">
                 <div
                   className="px-4 py-3 flex items-center justify-between border-b"
                   style={{ borderColor: 'var(--c-hairline)' }}
@@ -316,7 +357,7 @@ export const AppShell: React.FC = () => {
                         key={n.id}
                         type="button"
                         onClick={() => handleMarkRead(n)}
-                        className="w-full px-4 py-3 text-left hover:bg-[#F9FAFC] cursor-pointer block"
+                        className="w-full px-4 py-3 text-left hover-row cursor-pointer block"
                         style={{ borderColor: 'var(--c-hairline)' }}
                       >
                         <div className="flex items-center justify-between gap-2">
@@ -349,12 +390,21 @@ export const AppShell: React.FC = () => {
         </header>
 
         <main className="flex-1 p-4 sm:p-6 max-w-[1380px] w-full mx-auto">
-          <Outlet />
+          <div key={location.pathname} className="anim-page">
+            <Outlet />
+          </div>
         </main>
       </div>
 
+      {/* Password Modal */}
       <Modal open={pwOpen} title="修改登录密码" onClose={() => setPwOpen(false)} widthClass="max-w-sm">
         <form onSubmit={handleChangePassword} className="space-y-4">
+          <div
+            className="p-3 rounded-[10px] text-xs"
+            style={{ background: 'var(--c-elevated)', color: 'var(--c-text-2)' }}
+          >
+            修改密码后，当前及所有其他设备的登录令牌将立即失效并自动返回登录页。
+          </div>
           <div>
             <label className="block text-xs mb-1.5" style={{ color: 'var(--c-text-2)' }}>
               原密码
@@ -390,11 +440,34 @@ export const AppShell: React.FC = () => {
               取消
             </button>
             <button type="submit" className="btn-primary">
-              保存密码
+              保存并重新登录
             </button>
           </div>
         </form>
       </Modal>
+
+      {/* V2 Rule #12: Logout Smooth Transition Overlay */}
+      {loggingOut && (
+        <div
+          className="fixed inset-0 z-[100] flex items-center justify-center anim-backdrop"
+          style={{ background: 'var(--c-bg)' }}
+        >
+          <div className="text-center space-y-3 anim-modal">
+            <div
+              className="w-12 h-12 mx-auto rounded-[14px] flex items-center justify-center"
+              style={{ background: 'var(--c-primary-soft)', color: 'var(--c-primary)' }}
+            >
+              <Loader2 size={22} strokeWidth={1.8} className="spin-slow" />
+            </div>
+            <div className="text-sm font-medium" style={{ color: 'var(--c-text)' }}>
+              正在安全退出登录
+            </div>
+            <div className="text-xs" style={{ color: 'var(--c-text-3)' }}>
+              已销毁当前会话令牌，即将返回登录页...
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
