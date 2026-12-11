@@ -3,6 +3,7 @@ package handler
 import (
 	"fmt"
 	"net/http"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -750,6 +751,8 @@ func (s *Server) ListUsers(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"items": res})
 }
 
+var usernamePattern = regexp.MustCompile(`^[A-Za-z0-9]{1,20}$`)
+
 func (s *Server) CreateUser(c *gin.Context) {
 	op := middleware.CurrentUser(c)
 	var req struct {
@@ -764,6 +767,11 @@ func (s *Server) CreateUser(c *gin.Context) {
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "请完整填写用户名、至少 6 位密码、姓名与角色"})
+		return
+	}
+	uname := strings.TrimSpace(req.Username)
+	if !usernamePattern.MatchString(uname) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "登录用户名仅支持大小写字母、数字或手机号，且长度不超过 20 位"})
 		return
 	}
 	// V2 Rule #10: Disallow creating admin (boss) accounts through UI/API

@@ -727,6 +727,11 @@ export const SettingsPage: React.FC = () => {
           onSubmit={async (e) => {
             e.preventDefault();
             setUserErr('');
+            const trimmedUsername = userForm.username.trim();
+            if (!/^[A-Za-z0-9]{1,20}$/.test(trimmedUsername)) {
+              setUserErr('登录用户名仅支持大小写字母、数字或手机号，且长度不超过 20 位');
+              return;
+            }
             if (userForm.roles.length === 0) {
               setUserErr('请至少分配一个角色');
               return;
@@ -735,7 +740,7 @@ export const SettingsPage: React.FC = () => {
               await apiFetch('/api/settings/users', {
                 method: 'POST',
                 body: JSON.stringify({
-                  username: userForm.username,
+                  username: trimmedUsername,
                   password: userForm.password,
                   real_name: userForm.real_name,
                   department_id: userForm.department_id || null,
@@ -758,7 +763,16 @@ export const SettingsPage: React.FC = () => {
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-xs mb-1" style={{ color: 'var(--c-text-2)' }}>登录用户名 *</label>
-              <input required className="field-input" value={userForm.username} onChange={(e) => setUserForm({ ...userForm, username: e.target.value })} />
+              <input
+                required
+                maxLength={20}
+                pattern="[A-Za-z0-9]{1,20}"
+                title="仅支持大小写字母、数字或手机号，长度不超过 20 位"
+                placeholder="字母、数字或手机号（≤20位）"
+                className="field-input mono"
+                value={userForm.username}
+                onChange={(e) => setUserForm({ ...userForm, username: e.target.value })}
+              />
             </div>
             <div>
               <label className="block text-xs mb-1" style={{ color: 'var(--c-text-2)' }}>姓名 *</label>

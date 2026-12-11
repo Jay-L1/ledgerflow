@@ -557,7 +557,7 @@ func TestV2SecurityRedisOSSAndBusinessRules(t *testing.T) {
 
 	// 4. Disallow creating boss user via API
 	badAdmin := env.doJSON(t, bossCookies, http.MethodPost, "/api/settings/users", map[string]any{
-		"username":  "evil_boss",
+		"username":  "evilboss",
 		"password":  "123456",
 		"real_name": "非法管理员",
 		"roles":     []string{"boss"},
@@ -733,5 +733,25 @@ func TestV2SecurityRedisOSSAndBusinessRules(t *testing.T) {
 		"commission_rate": "0.1800",
 	}); w.Code != http.StatusOK {
 		t.Fatalf("unified commission_rate update failed: %d %s", w.Code, w.Body.String())
+	}
+
+	// 14. Username format validation (only A-Z, a-z, 0-9 / phone number, max 20 chars)
+	for _, bad := range []string{"bad_user", "user-name", "中文账号", "user@test.com", "123456789012345678901"} {
+		if w := env.doJSON(t, bossCookies, http.MethodPost, "/api/settings/users", map[string]any{
+			"username":  bad,
+			"password":  "Pass123456",
+			"real_name": "非法用户名测试",
+			"roles":     []string{"sales"},
+		}); w.Code != http.StatusBadRequest {
+			t.Fatalf("expected 400 for invalid username %q, got %d %s", bad, w.Code, w.Body.String())
+		}
+	}
+	if w := env.doJSON(t, bossCookies, http.MethodPost, "/api/settings/users", map[string]any{
+		"username":  "13800138000",
+		"password":  "Pass123456",
+		"real_name": "手机号测试员",
+		"roles":     []string{"sales"},
+	}); w.Code != http.StatusCreated {
+		t.Fatalf("expected 201 for valid phone username, got %d %s", w.Code, w.Body.String())
 	}
 }
