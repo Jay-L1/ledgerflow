@@ -115,7 +115,6 @@ type Project struct {
 	Owner                *User           `gorm:"foreignKey:OwnerID" json:"owner,omitempty"`
 	CustomerID           uint            `gorm:"index;not null" json:"customer_id"`
 	Customer             *Customer       `gorm:"foreignKey:CustomerID" json:"customer,omitempty"`
-	GroupChatName        string          `gorm:"size:160" json:"group_chat_name"`
 	ProjectDate          time.Time       `gorm:"index;not null" json:"project_date"`
 	CurrentQuote         decimal.Decimal `gorm:"type:decimal(14,2);not null;default:0" json:"current_quote"`
 	Status               string          `gorm:"size:24;index;not null;default:active" json:"status"` // active|completed|cancelled

@@ -66,7 +66,6 @@ export const ProjectsPage: React.FC = () => {
     customer_id: 0,
     new_customer_name: '',
     new_customer_company: '',
-    group_chat_name: '',
     project_date: new Date().toISOString().slice(0, 10),
     initial_quote: '0.00',
     remark: '',
@@ -91,7 +90,6 @@ export const ProjectsPage: React.FC = () => {
       customer_id: 0,
       new_customer_name: '',
       new_customer_company: '',
-      group_chat_name: '',
       project_date: new Date().toISOString().slice(0, 10),
       initial_quote: '0.00',
       remark: '',
@@ -182,7 +180,7 @@ export const ProjectsPage: React.FC = () => {
               <Search size={14} strokeWidth={1.5} style={{ color: 'var(--c-text-3)' }} />
               <input
                 type="text"
-                placeholder="搜索编号、项目、客户或群名"
+                placeholder="搜索编号、项目或客户"
                 className="text-[13px] bg-transparent outline-none w-44 sm:w-52"
                 style={{ color: 'var(--c-text)' }}
                 value={kw}
@@ -497,19 +495,7 @@ export const ProjectsPage: React.FC = () => {
               )}
             </div>
 
-            <div>
-              <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--c-text-2)' }}>
-                对接群名称
-              </label>
-              <input
-                className="field-input"
-                placeholder="例如：慎才思*合屹"
-                value={form.group_chat_name}
-                onChange={(e) => setForm({ ...form, group_chat_name: e.target.value })}
-              />
-            </div>
-
-            <div>
+            <div className="sm:col-span-2">
               <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--c-text-2)' }}>
                 项目备注
               </label>

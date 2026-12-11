@@ -295,7 +295,6 @@ func ParseAndImportLedgerExcel(gdb *gorm.DB, r io.Reader, commit bool, operatorI
 				DepartmentID:  deptID,
 				OwnerID:       ownerID,
 				CustomerID:    custMap[pp.CustName].ID,
-				GroupChatName: pp.GroupChat,
 				ProjectDate:   pp.Date,
 				CurrentQuote:  pp.Quote,
 				Status:        pp.Status,

@@ -107,7 +107,7 @@ export const DashboardPage: React.FC = () => {
             <span className="text-2xl font-semibold num tracking-tight" style={{ color: 'var(--c-pos)' }}>
               {kpi.collected_projects ?? 0}
             </span>
-            <span className="text-xs" style={{ color: 'var(--c-text-3)' }}>个（已全额回款）</span>
+            <span className="text-xs" style={{ color: 'var(--c-text-3)' }}>个</span>
           </div>
           <div className="text-xs num mt-1.5 truncate" style={{ color: 'var(--c-text-3)' }}>
             部分回款 {kpi.partial_receipt_projects ?? 0} · 未回款 {kpi.unpaid_projects ?? 0}

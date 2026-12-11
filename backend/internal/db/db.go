@@ -44,7 +44,7 @@ func Open(cfg *config.Config) (*gorm.DB, error) {
 }
 
 func AutoMigrate(gdb *gorm.DB) error {
-	return gdb.AutoMigrate(
+	if err := gdb.AutoMigrate(
 		&model.Department{},
 		&model.User{},
 		&model.UserRole{},
@@ -69,5 +69,11 @@ func AutoMigrate(gdb *gorm.DB) error {
 		&model.Attachment{},
 		&model.Notification{},
 		&model.AuditLog{},
-	)
+	); err != nil {
+		return err
+	}
+	if gdb.Migrator().HasColumn(&model.Project{}, "group_chat_name") {
+		_ = gdb.Migrator().DropColumn(&model.Project{}, "group_chat_name")
+	}
+	return nil
 }

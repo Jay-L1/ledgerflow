@@ -1,7 +1,20 @@
 import React, { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus, Trash2, Send, Search, ChevronDown, ChevronRight, ChevronsUpDown } from 'lucide-react';
+import {
+  Plus,
+  Trash2,
+  Send,
+  Search,
+  ChevronDown,
+  ChevronRight,
+  ChevronsUpDown,
+  RefreshCw,
+  Copy,
+  Check,
+  Pencil,
+} from 'lucide-react';
 import { apiFetch, fmtPercent, fmtDate } from '../api/client';
+import { useAuth } from '../context/AuthContext';
 import { Modal, StatusPill, ROLE_LABELS } from '../components/UI';
 import { CustomSelect } from '../components/CustomSelect';
 import { MultiSelect } from '../components/MultiSelect';
@@ -10,16 +23,30 @@ import { SegmentedTabs } from '../components/SegmentedTabs';
 // V2 Rule #10: Disallow creating admin (boss) accounts through UI
 const CREATABLE_ROLES = ['sales', 'leader', 'finance', 'hr'] as const;
 
+const PASSWORD_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
+function generateRandomPassword(length = 10): string {
+  const bytes = new Uint32Array(length);
+  if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < length; i++) bytes[i] = Math.floor(Math.random() * PASSWORD_CHARS.length);
+  }
+  return Array.from(bytes, (b) => PASSWORD_CHARS[b % PASSWORD_CHARS.length]).join('');
+}
+
 export const SettingsPage: React.FC = () => {
   const qc = useQueryClient();
+  const { user: currentUser } = useAuth();
 
   const [tab, setTab] = useState<'users' | 'rates' | 'webhooks' | 'audit'>('users');
   const [deptFilter, setDeptFilter] = useState<string>('all');
   const [userSearch, setUserSearch] = useState<string>('');
-  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
+  // Default all employee groups to collapsed (empty map = all collapsed)
+  const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
   const [deptsExpanded, setDeptsExpanded] = useState<boolean>(false);
   const [userModal, setUserModal] = useState(false);
   const [userErr, setUserErr] = useState('');
+  const [copiedPw, setCopiedPw] = useState(false);
   const [userForm, setUserForm] = useState({
     username: '',
     password: '',
@@ -27,6 +54,17 @@ export const SettingsPage: React.FC = () => {
     department_id: 0,
     roles: ['sales'] as string[],
     commission_rate: '10',
+  });
+  const [editUserModal, setEditUserModal] = useState(false);
+  const [editUserErr, setEditUserErr] = useState('');
+  const [editCopiedPw, setEditCopiedPw] = useState(false);
+  const [editUserForm, setEditUserForm] = useState({
+    id: 0,
+    username: '',
+    real_name: '',
+    department_id: 0,
+    status: 'active',
+    new_password: '',
   });
   const [deptName, setDeptName] = useState('');
   const [chForm, setChForm] = useState({ name: '', fee_rate_pct: '', has_fee: false });
@@ -93,21 +131,45 @@ export const SettingsPage: React.FC = () => {
     return Array.from(map.values());
   }, [usersData?.items, deptFilter, userSearch]);
 
-  const allCollapsed =
-    groupedUsers.length > 0 && groupedUsers.every((g) => Boolean(collapsedGroups[g.groupKey]));
+  const allExpanded =
+    groupedUsers.length > 0 && groupedUsers.every((g) => Boolean(expandedGroups[g.groupKey]));
 
   const toggleGroup = (key: string) => {
-    setCollapsedGroups((prev) => ({ ...prev, [key]: !prev[key] }));
+    setExpandedGroups((prev) => ({ ...prev, [key]: !prev[key] }));
   };
 
   const toggleAllGroups = () => {
-    if (allCollapsed) {
-      setCollapsedGroups({});
+    if (allExpanded) {
+      setExpandedGroups({});
     } else {
       const next: Record<string, boolean> = {};
       for (const g of groupedUsers) next[g.groupKey] = true;
-      setCollapsedGroups(next);
+      setExpandedGroups(next);
     }
+  };
+
+  const copyText = async (text: string, onDone: (v: boolean) => void) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      onDone(true);
+      setTimeout(() => onDone(false), 1600);
+    } catch {
+      // Ignore clipboard failures in restricted contexts
+    }
+  };
+
+  const openEditUser = (u: any) => {
+    setEditUserErr('');
+    setEditCopiedPw(false);
+    setEditUserForm({
+      id: u.id,
+      username: u.username,
+      real_name: u.real_name || '',
+      department_id: u.department_id || 0,
+      status: u.status || 'active',
+      new_password: '',
+    });
+    setEditUserModal(true);
   };
 
   const filteredDepts = useMemo(() => {
@@ -153,7 +215,13 @@ export const SettingsPage: React.FC = () => {
                   <button
                     key={d.id}
                     type="button"
-                    onClick={() => setDeptFilter(active ? 'all' : String(d.id))}
+                    onClick={() => {
+                      const nextFilter = active ? 'all' : String(d.id);
+                      setDeptFilter(nextFilter);
+                      if (!active) {
+                        setExpandedGroups((prev) => ({ ...prev, [String(d.id)]: true }));
+                      }
+                    }}
                     className="px-2.5 py-1 rounded-[6px] text-xs cursor-pointer transition-colors"
                     style={{
                       background: active ? 'var(--c-primary-soft)' : 'var(--c-elevated)',
@@ -202,28 +270,22 @@ export const SettingsPage: React.FC = () => {
                   <input
                     type="text"
                     placeholder="按姓名、用户名或小组名搜索..."
-                    className="text-xs bg-transparent outline-none w-48 sm:w-56"
+                    className="text-xs bg-transparent outline-none w-52 sm:w-64"
                     style={{ color: 'var(--c-text)' }}
                     value={userSearch}
                     onChange={(e) => setUserSearch(e.target.value)}
                   />
                 </div>
-                <div className="w-44">
-                  <CustomSelect
-                    size="sm"
-                    value={deptFilter}
-                    searchable={false}
-                    onChange={setDeptFilter}
-                    options={[
-                      { value: 'all', label: '全部小组' },
-                      ...(deptsData?.items || []).map((d: any) => ({
-                        value: String(d.id),
-                        label: d.name,
-                      })),
-                      { value: 'none', label: '管理与职能（未分组）' },
-                    ]}
-                  />
-                </div>
+                {deptFilter !== 'all' && (
+                  <button
+                    type="button"
+                    onClick={() => setDeptFilter('all')}
+                    className="text-xs cursor-pointer px-2 py-1 rounded-[6px]"
+                    style={{ background: 'var(--c-primary-soft)', color: 'var(--c-primary)' }}
+                  >
+                    清除小组筛选
+                  </button>
+                )}
               </div>
               <div className="flex items-center gap-2">
                 {groupedUsers.length > 0 && (
@@ -233,16 +295,17 @@ export const SettingsPage: React.FC = () => {
                     className="btn-ghost text-xs py-1.5"
                   >
                     <ChevronsUpDown size={13} strokeWidth={1.6} />
-                    <span>{allCollapsed ? '全部展开' : '全部折叠'}</span>
+                    <span>{allExpanded ? '全部折叠' : '全部展开'}</span>
                   </button>
                 )}
                 <button
                   type="button"
                   onClick={() => {
                     setUserErr('');
+                    setCopiedPw(false);
                     setUserForm({
                       username: '',
-                      password: '',
+                      password: generateRandomPassword(10),
                       real_name: '',
                       department_id: deptsData?.items?.[0]?.id || 0,
                       roles: ['sales'],
@@ -265,32 +328,33 @@ export const SettingsPage: React.FC = () => {
                     <th scope="col">角色</th>
                     <th scope="col">提成比例</th>
                     <th scope="col">状态</th>
+                    <th scope="col" style={{ textAlign: 'right' }}>操作</th>
                   </tr>
                 </thead>
                 <tbody>
                   {groupedUsers.length === 0 ? (
                     <tr>
-                      <td colSpan={4} className="py-10 text-center text-xs" style={{ color: 'var(--c-text-3)' }}>
+                      <td colSpan={5} className="py-10 text-center text-xs" style={{ color: 'var(--c-text-3)' }}>
                         未找到匹配的员工或小组
                       </td>
                     </tr>
                   ) : (
                     groupedUsers.map((g) => {
-                      const isCollapsed = !userSearch.trim() && Boolean(collapsedGroups[g.groupKey]);
+                      const isExpanded = Boolean(userSearch.trim()) || Boolean(expandedGroups[g.groupKey]);
                       return (
                         <React.Fragment key={g.groupKey}>
                           <tr>
                             <td
-                              colSpan={4}
+                              colSpan={5}
                               onClick={() => toggleGroup(g.groupKey)}
-                              className="py-2 px-4 text-xs font-semibold cursor-pointer select-none"
+                              className="py-2.5 px-4 text-xs font-semibold cursor-pointer select-none"
                               style={{ background: 'var(--c-elevated)', color: 'var(--c-text-2)' }}
                             >
                               <span className="inline-flex items-center gap-1.5">
-                                {isCollapsed ? (
-                                  <ChevronRight size={14} strokeWidth={1.8} style={{ color: 'var(--c-text-3)' }} />
-                                ) : (
+                                {isExpanded ? (
                                   <ChevronDown size={14} strokeWidth={1.8} style={{ color: 'var(--c-text-3)' }} />
+                                ) : (
+                                  <ChevronRight size={14} strokeWidth={1.8} style={{ color: 'var(--c-text-3)' }} />
                                 )}
                                 <span>{g.groupName}</span>
                                 <span
@@ -302,7 +366,7 @@ export const SettingsPage: React.FC = () => {
                               </span>
                             </td>
                           </tr>
-                          {!isCollapsed &&
+                          {isExpanded &&
                             g.users.map((u: any) => {
                               const isSales = (u.roles || []).includes('sales');
                               const isLeader = (u.roles || []).includes('leader');
@@ -349,6 +413,17 @@ export const SettingsPage: React.FC = () => {
                                   </td>
                                   <td>
                                     <StatusPill label={u.status === 'active' ? '正常' : '已停用'} tone={u.status === 'active' ? 'pos' : 'neutral'} />
+                                  </td>
+                                  <td style={{ textAlign: 'right' }}>
+                                    <button
+                                      type="button"
+                                      onClick={() => openEditUser(u)}
+                                      className="inline-flex items-center gap-1 text-xs cursor-pointer px-2 py-1 rounded-[6px] hover-row"
+                                      style={{ color: 'var(--c-primary)' }}
+                                    >
+                                      <Pencil size={12} strokeWidth={1.6} />
+                                      <span>编辑</span>
+                                    </button>
                                   </td>
                                 </tr>
                               );
@@ -689,11 +764,43 @@ export const SettingsPage: React.FC = () => {
               <label className="block text-xs mb-1" style={{ color: 'var(--c-text-2)' }}>姓名 *</label>
               <input required className="field-input" value={userForm.real_name} onChange={(e) => setUserForm({ ...userForm, real_name: e.target.value })} />
             </div>
-            <div>
-              <label className="block text-xs mb-1" style={{ color: 'var(--c-text-2)' }}>初始密码（≥6位）*</label>
-              <input required minLength={6} type="password" className="field-input" value={userForm.password} onChange={(e) => setUserForm({ ...userForm, password: e.target.value })} />
+            <div className="col-span-2">
+              <div className="flex items-center justify-between mb-1">
+                <label className="block text-xs" style={{ color: 'var(--c-text-2)' }}>初始随机密码（≥6位，可自定义）*</label>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setUserForm({ ...userForm, password: generateRandomPassword(10) });
+                      setCopiedPw(false);
+                    }}
+                    className="text-[11px] inline-flex items-center gap-1 cursor-pointer"
+                    style={{ color: 'var(--c-primary)' }}
+                  >
+                    <RefreshCw size={11} strokeWidth={1.8} />
+                    <span>重新生成</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => copyText(userForm.password, setCopiedPw)}
+                    className="text-[11px] inline-flex items-center gap-1 cursor-pointer"
+                    style={{ color: copiedPw ? 'var(--c-pos)' : 'var(--c-text-2)' }}
+                  >
+                    {copiedPw ? <Check size={11} strokeWidth={2} /> : <Copy size={11} strokeWidth={1.6} />}
+                    <span>{copiedPw ? '已复制' : '复制密码'}</span>
+                  </button>
+                </div>
+              </div>
+              <input
+                required
+                minLength={6}
+                type="text"
+                className="field-input mono"
+                value={userForm.password}
+                onChange={(e) => setUserForm({ ...userForm, password: e.target.value })}
+              />
             </div>
-            <div>
+            <div className="col-span-2">
               <label className="block text-xs mb-1" style={{ color: 'var(--c-text-2)' }}>所属小组</label>
               <CustomSelect
                 value={String(userForm.department_id)}
@@ -757,6 +864,144 @@ export const SettingsPage: React.FC = () => {
           <div className="flex justify-end gap-2">
             <button type="button" onClick={() => setUserModal(false)} className="btn-ghost">取消</button>
             <button type="submit" className="btn-primary">创建账号</button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Edit Employee Info Modal: Name / Department / Status / Optional Password Reset */}
+      <Modal
+        open={editUserModal}
+        title={`编辑员工信息 · ${editUserForm.username}`}
+        onClose={() => setEditUserModal(false)}
+      >
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            setEditUserErr('');
+            const trimmedPw = editUserForm.new_password.trim();
+            if (trimmedPw && trimmedPw.length < 6) {
+              setEditUserErr('新密码长度至少为 6 位');
+              return;
+            }
+            try {
+              await apiFetch(`/api/settings/users/${editUserForm.id}`, {
+                method: 'PUT',
+                body: JSON.stringify({
+                  real_name: editUserForm.real_name,
+                  department_id: editUserForm.department_id,
+                  status: editUserForm.status,
+                }),
+              });
+              if (trimmedPw) {
+                await apiFetch(`/api/settings/users/${editUserForm.id}/reset-password`, {
+                  method: 'POST',
+                  body: JSON.stringify({ new_password: trimmedPw }),
+                });
+              }
+              setEditUserModal(false);
+              setMsg(
+                trimmedPw
+                  ? `已更新 ${editUserForm.real_name} 的信息并重置登录密码（原会话已强制下线）`
+                  : `已更新员工 ${editUserForm.real_name} 的信息`
+              );
+              await refreshAll();
+            } catch (ex: any) {
+              setEditUserErr(ex?.message || '保存失败');
+            }
+          }}
+          className="space-y-4"
+        >
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs mb-1" style={{ color: 'var(--c-text-2)' }}>姓名 *</label>
+              <input
+                required
+                className="field-input"
+                value={editUserForm.real_name}
+                onChange={(e) => setEditUserForm({ ...editUserForm, real_name: e.target.value })}
+              />
+            </div>
+            <div>
+              <label className="block text-xs mb-1" style={{ color: 'var(--c-text-2)' }}>所属小组</label>
+              <CustomSelect
+                value={String(editUserForm.department_id)}
+                searchable={false}
+                onChange={(v) => setEditUserForm({ ...editUserForm, department_id: Number(v) })}
+                options={[
+                  { value: '0', label: '管理与职能（未分组）' },
+                  ...(deptsData?.items || []).map((d: any) => ({
+                    value: String(d.id),
+                    label: d.name,
+                  })),
+                ]}
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs mb-1" style={{ color: 'var(--c-text-2)' }}>账号状态</label>
+            <CustomSelect
+              value={editUserForm.status}
+              searchable={false}
+              disabled={editUserForm.id === currentUser?.id}
+              onChange={(v) => setEditUserForm({ ...editUserForm, status: v })}
+              options={[
+                { value: 'active', label: '正常（允许登录）' },
+                { value: 'disabled', label: '已停用（立即强制下线并禁止登录）' },
+              ]}
+            />
+            {editUserForm.id === currentUser?.id && (
+              <div className="text-[11px] mt-1" style={{ color: 'var(--c-text-3)' }}>
+                不可停用当前正在登录的管理员账号。
+              </div>
+            )}
+          </div>
+
+          <div className="p-3 rounded-[10px] space-y-2" style={{ background: 'var(--c-elevated)' }}>
+            <div className="flex items-center justify-between">
+              <label className="block text-xs font-medium" style={{ color: 'var(--c-text-2)' }}>
+                重置登录密码（留空则不修改）
+              </label>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditUserForm({ ...editUserForm, new_password: generateRandomPassword(10) });
+                    setEditCopiedPw(false);
+                  }}
+                  className="text-[11px] inline-flex items-center gap-1 cursor-pointer"
+                  style={{ color: 'var(--c-primary)' }}
+                >
+                  <RefreshCw size={11} strokeWidth={1.8} />
+                  <span>生成随机密码</span>
+                </button>
+                {editUserForm.new_password && (
+                  <button
+                    type="button"
+                    onClick={() => copyText(editUserForm.new_password, setEditCopiedPw)}
+                    className="text-[11px] inline-flex items-center gap-1 cursor-pointer"
+                    style={{ color: editCopiedPw ? 'var(--c-pos)' : 'var(--c-text-2)' }}
+                  >
+                    {editCopiedPw ? <Check size={11} strokeWidth={2} /> : <Copy size={11} strokeWidth={1.6} />}
+                    <span>{editCopiedPw ? '已复制' : '复制'}</span>
+                  </button>
+                )}
+              </div>
+            </div>
+            <input
+              type="text"
+              placeholder="输入新密码（至少 6 位）或点击上方生成随机密码"
+              className="field-input mono"
+              value={editUserForm.new_password}
+              onChange={(e) => setEditUserForm({ ...editUserForm, new_password: e.target.value })}
+            />
+          </div>
+
+          {editUserErr && <div className="text-xs" style={{ color: 'var(--c-neg)' }}>{editUserErr}</div>}
+
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={() => setEditUserModal(false)} className="btn-ghost">取消</button>
+            <button type="submit" className="btn-primary">保存修改</button>
           </div>
         </form>
       </Modal>

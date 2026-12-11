@@ -122,7 +122,6 @@ export const ProjectDetailPage: React.FC = () => {
   const [editForm, setEditForm] = useState({
     name: '',
     owner_id: 0,
-    group_chat_name: '',
     remark: '',
     member_ids: [] as number[],
   });
@@ -370,7 +369,6 @@ export const ProjectDetailPage: React.FC = () => {
                       setEditForm({
                         name: proj.name,
                         owner_id: proj.owner_id,
-                        group_chat_name: proj.group_chat_name || '',
                         remark: proj.remark || '',
                         member_ids: (proj.members || []).map((m: any) => m.user_id),
                       });
@@ -393,10 +391,6 @@ export const ProjectDetailPage: React.FC = () => {
                     {proj.customer?.name}
                     {proj.customer?.company_name ? `（${proj.customer.company_name}）` : ''}
                   </dd>
-                </div>
-                <div>
-                  <dt style={{ color: 'var(--c-text-3)' }}>对接群名称</dt>
-                  <dd className="font-medium mt-1 text-[13px]">{proj.group_chat_name || '—'}</dd>
                 </div>
                 <div>
                   <dt style={{ color: 'var(--c-text-3)' }}>负责人（业务组长）</dt>
@@ -1499,10 +1493,6 @@ export const ProjectDetailPage: React.FC = () => {
                 description: u.department?.name ? `${u.department.name} · 业务组长` : '业务组长',
               }))}
             />
-          </div>
-          <div>
-            <label className="block text-xs mb-1.5" style={{ color: 'var(--c-text-2)' }}>对接群名称</label>
-            <input className="field-input" value={editForm.group_chat_name} onChange={(e) => setEditForm({ ...editForm, group_chat_name: e.target.value })} />
           </div>
           <div>
             <label className="block text-xs mb-1.5" style={{ color: 'var(--c-text-2)' }}>参与业务员（仅限组员，可多选）</label>

@@ -138,7 +138,6 @@ export interface Project {
   owner?: { id: number; real_name: string; username: string };
   customer_id: number;
   customer?: Customer;
-  group_chat_name: string;
   project_date: string;
   current_quote: string;
   status: 'active' | 'completed' | 'cancelled';

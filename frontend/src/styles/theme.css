@@ -466,6 +466,34 @@ body {
 .hover-row:hover {
   background: var(--c-hover);
 }
+
+/* Icon Rail Hover Tooltip */
+.rail-tip-wrap {
+  position: relative;
+}
+.rail-tip {
+  position: absolute;
+  left: calc(100% + 10px);
+  top: 50%;
+  transform: translateY(-50%) translateX(-4px);
+  padding: 5px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  background: var(--c-text);
+  color: var(--c-surface);
+  box-shadow: var(--shadow-pop);
+  z-index: 60;
+  transition: opacity 120ms ease, transform 120ms ease;
+}
+.rail-tip-wrap:hover .rail-tip,
+.rail-tip-wrap:focus-visible .rail-tip {
+  opacity: 1;
+  transform: translateY(-50%) translateX(0);
+}
 }
 
 button:not(.field-trigger):focus-visible,

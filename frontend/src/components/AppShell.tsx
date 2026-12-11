@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -12,8 +12,9 @@ import {
   SlidersHorizontal,
   Bell,
   LogOut,
-  PanelLeftClose,
-  PanelLeftOpen,
+  Menu,
+  ChevronLeft,
+  ChevronRight,
   KeyRound,
   CheckCheck,
   Sun,
@@ -33,13 +34,33 @@ export const AppShell: React.FC = () => {
   const location = useLocation();
   const qc = useQueryClient();
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [railCollapsed, setRailCollapsed] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+  const notifWrapRef = useRef<HTMLDivElement>(null);
   const [pwOpen, setPwOpen] = useState(false);
   const [oldPw, setOldPw] = useState('');
   const [newPw, setNewPw] = useState('');
   const [pwMsg, setPwMsg] = useState('');
   const [loggingOut, setLoggingOut] = useState(false);
+
+  // Close notifications popover on outside click or Escape
+  useEffect(() => {
+    if (!notifOpen) return;
+    const onMouseDown = (e: MouseEvent) => {
+      if (notifWrapRef.current && !notifWrapRef.current.contains(e.target as Node)) {
+        setNotifOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setNotifOpen(false);
+    };
+    document.addEventListener('mousedown', onMouseDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onMouseDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [notifOpen]);
 
   const { data: notifData } = useQuery({
     queryKey: ['notifications'],
@@ -135,20 +156,23 @@ export const AppShell: React.FC = () => {
 
   const roleText = (user?.roles || []).map((r) => ROLE_LABELS[r] || r).join(' · ');
 
-  const SidebarContent = (
-    <div className="flex flex-col justify-between h-full p-4">
+  const renderSidebar = (collapsed: boolean) => (
+    <div className={`flex flex-col justify-between h-full ${collapsed ? 'px-2.5 py-4' : 'p-4'}`}>
       <div className="space-y-6">
-        <div className="flex items-center px-2 pt-1">
-          <div className="flex items-center gap-2.5">
+        <div className={`flex items-center pt-1 ${collapsed ? 'justify-center' : 'px-2'}`}>
+          <div className={`flex items-center ${collapsed ? 'justify-center' : 'gap-2.5'}`}>
             <div
               className="w-8 h-8 rounded-[10px] flex items-center justify-center font-semibold text-xs shrink-0"
               style={{ background: 'var(--c-primary-soft)', color: 'var(--c-primary)' }}
+              title={collapsed ? 'LedgerFlow 台账' : undefined}
             >
               LF
             </div>
-            <span className="text-[14px] font-semibold tracking-tight whitespace-nowrap" style={{ color: 'var(--c-text)' }}>
-              LedgerFlow 台账
-            </span>
+            {!collapsed && (
+              <span className="text-[14px] font-semibold tracking-tight whitespace-nowrap" style={{ color: 'var(--c-text)' }}>
+                LedgerFlow 台账
+              </span>
+            )}
           </div>
         </div>
 
@@ -161,7 +185,9 @@ export const AppShell: React.FC = () => {
                 to={item.to}
                 end={item.end}
                 onClick={() => setMobileOpen(false)}
-                className="w-full px-3 py-2 rounded-[10px] flex items-center justify-between text-[13px] font-medium transition-all duration-150"
+                className={`rail-tip-wrap rounded-[10px] flex items-center text-[13px] font-medium transition-colors duration-150 ${
+                  collapsed ? 'w-10 h-10 mx-auto justify-center relative' : 'w-full px-3 py-2 justify-between'
+                }`}
                 style={({ isActive }) => ({
                   background: isActive ? 'var(--c-primary-soft)' : 'transparent',
                   color: isActive ? 'var(--c-primary)' : 'var(--c-text-2)',
@@ -169,15 +195,15 @@ export const AppShell: React.FC = () => {
               >
                 {({ isActive }) => (
                   <>
-                    <span className="flex items-center gap-2.5">
+                    <span className={`flex items-center ${collapsed ? 'justify-center' : 'gap-2.5'}`}>
                       <Icon
                         size={16}
                         strokeWidth={1.5}
                         style={{ color: isActive ? 'var(--c-primary)' : 'var(--c-text-3)' }}
                       />
-                      <span>{item.label}</span>
+                      {!collapsed && <span className="whitespace-nowrap">{item.label}</span>}
                     </span>
-                    {item.badge && (
+                    {!collapsed && item.badge && (
                       <span
                         className="text-[11px] num px-1.5 py-0.5 rounded-[6px]"
                         style={{
@@ -188,6 +214,18 @@ export const AppShell: React.FC = () => {
                         {item.badge}
                       </span>
                     )}
+                    {collapsed && item.badge && (
+                      <span
+                        className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full"
+                        style={{ background: 'var(--c-primary)' }}
+                      />
+                    )}
+                    {collapsed && (
+                      <span className="rail-tip">
+                        {item.label}
+                        {item.badge ? ` (${item.badge})` : ''}
+                      </span>
+                    )}
                   </>
                 )}
               </NavLink>
@@ -196,66 +234,121 @@ export const AppShell: React.FC = () => {
         </nav>
       </div>
 
-      <div className="space-y-2">
-        <div
-          className="p-3 rounded-[12px] flex items-center justify-between gap-2 transition-colors"
-          style={{ background: 'var(--c-elevated)' }}
-        >
-          <div className="flex items-center gap-2.5 min-w-0">
+      {collapsed ? (
+        <div className="flex flex-col items-center gap-1.5">
+          <div className="rail-tip-wrap">
             <div
-              className="w-8 h-8 rounded-full flex items-center justify-center text-xs font-semibold shrink-0"
-              style={{ background: 'var(--c-surface)', color: 'var(--c-text-2)' }}
+              className="w-8 h-8 rounded-full flex items-center justify-center text-xs font-semibold select-none"
+              style={{ background: 'var(--c-elevated)', color: 'var(--c-text-2)' }}
             >
               {user?.real_name?.slice(0, 1) || 'U'}
             </div>
-            <div className="min-w-0">
-              <div className="text-[13px] font-medium truncate" style={{ color: 'var(--c-text)' }}>
-                {user?.real_name}
+            <span className="rail-tip">
+              {user?.real_name}（{roleText}）
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setPwOpen(true)}
+            className="rail-tip-wrap icon-btn w-8 h-8"
+            style={{ color: 'var(--c-text-3)' }}
+            aria-label="修改密码"
+          >
+            <KeyRound size={14} strokeWidth={1.5} />
+            <span className="rail-tip">修改密码</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleLogout}
+            className="rail-tip-wrap icon-btn w-8 h-8"
+            style={{ color: 'var(--c-text-3)' }}
+            aria-label="退出登录"
+          >
+            <LogOut size={14} strokeWidth={1.5} />
+            <span className="rail-tip">退出登录</span>
+          </button>
+        </div>
+      ) : (
+        <div className="space-y-2">
+          <div
+            className="p-3 rounded-[12px] flex items-center justify-between gap-2 transition-colors"
+            style={{ background: 'var(--c-elevated)' }}
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div
+                className="w-8 h-8 rounded-full flex items-center justify-center text-xs font-semibold shrink-0"
+                style={{ background: 'var(--c-surface)', color: 'var(--c-text-2)' }}
+              >
+                {user?.real_name?.slice(0, 1) || 'U'}
               </div>
-              <div className="text-[11px] truncate" style={{ color: 'var(--c-text-3)' }}>
-                {roleText}
+              <div className="min-w-0">
+                <div className="text-[13px] font-medium truncate" style={{ color: 'var(--c-text)' }}>
+                  {user?.real_name}
+                </div>
+                <div className="text-[11px] truncate" style={{ color: 'var(--c-text-3)' }}>
+                  {roleText}
+                </div>
               </div>
             </div>
-          </div>
-          <div className="flex items-center gap-1 shrink-0">
-            <button
-              type="button"
-              onClick={() => setPwOpen(true)}
-              title="修改密码"
-              className="icon-btn w-7 h-7"
-              style={{ color: 'var(--c-text-3)' }}
-            >
-              <KeyRound size={14} strokeWidth={1.5} />
-            </button>
-            <button
-              type="button"
-              onClick={handleLogout}
-              title="退出登录"
-              className="icon-btn w-7 h-7"
-              style={{ color: 'var(--c-text-3)' }}
-            >
-              <LogOut size={14} strokeWidth={1.5} />
-            </button>
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={() => setPwOpen(true)}
+                title="修改密码"
+                className="icon-btn w-7 h-7"
+                style={{ color: 'var(--c-text-3)' }}
+              >
+                <KeyRound size={14} strokeWidth={1.5} />
+              </button>
+              <button
+                type="button"
+                onClick={handleLogout}
+                title="退出登录"
+                className="icon-btn w-7 h-7"
+                style={{ color: 'var(--c-text-3)' }}
+              >
+                <LogOut size={14} strokeWidth={1.5} />
+              </button>
+            </div>
           </div>
         </div>
-      </div>
+      )}
     </div>
   );
 
   return (
     <div className="min-h-screen flex transition-colors duration-200" style={{ background: 'var(--c-bg)' }}>
-      {/* Desktop Collapsible Sidebar */}
+      {/* Desktop Icon Rail Collapsible Sidebar */}
       <aside
-        className={`hidden lg:block shrink-0 sticky top-0 h-screen overflow-hidden transition-[width,opacity] duration-200 ease-out ${
-          sidebarOpen ? 'w-56 opacity-100' : 'w-0 opacity-0 pointer-events-none'
+        className={`hidden lg:block shrink-0 sticky top-0 h-screen relative z-40 transition-[width] duration-200 ease-out ${
+          railCollapsed ? 'w-16' : 'w-56'
         }`}
         style={{
           background: 'var(--c-sidebar)',
-          borderRight: sidebarOpen ? '1px solid var(--c-hairline)' : 'none',
+          borderRight: '1px solid var(--c-hairline)',
         }}
-        aria-hidden={!sidebarOpen}
       >
-        <div className="w-56 h-full">{SidebarContent}</div>
+        {renderSidebar(railCollapsed)}
+        {/* Edge Circular Toggle Button */}
+        <button
+          type="button"
+          onClick={() => setRailCollapsed((v) => !v)}
+          title={railCollapsed ? '展开导航栏' : '收起为图标栏'}
+          aria-label={railCollapsed ? '展开导航栏' : '收起为图标栏'}
+          className="absolute -right-3 top-6 z-40 w-6 h-6 rounded-full flex items-center justify-center cursor-pointer transition-colors"
+          style={{
+            background: 'var(--c-surface)',
+            color: 'var(--c-text-2)',
+            border: '1px solid var(--c-hairline-strong)',
+            boxShadow: '0 2px 6px rgba(15, 23, 42, 0.08)',
+          }}
+        >
+          {railCollapsed ? (
+            <ChevronRight size={13} strokeWidth={1.8} />
+          ) : (
+            <ChevronLeft size={13} strokeWidth={1.8} />
+          )}
+        </button>
       </aside>
 
       {/* Mobile Drawer */}
@@ -270,7 +363,7 @@ export const AppShell: React.FC = () => {
             style={{ background: 'var(--c-sidebar)' }}
             onClick={(e) => e.stopPropagation()}
           >
-            {SidebarContent}
+            {renderSidebar(false)}
           </aside>
         </div>
       )}
@@ -284,27 +377,16 @@ export const AppShell: React.FC = () => {
           <div className="flex items-center">
             <button
               type="button"
-              onClick={() => {
-                if (window.innerWidth >= 1024) {
-                  setSidebarOpen((v) => !v);
-                } else {
-                  setMobileOpen((v) => !v);
-                }
-              }}
-              className="icon-btn w-8 h-8"
+              onClick={() => setMobileOpen(true)}
+              className="lg:hidden icon-btn w-8 h-8"
               style={{ color: 'var(--c-text-2)' }}
-              title={sidebarOpen ? '收起侧边栏' : '展开侧边栏'}
-              aria-label={sidebarOpen ? '收起侧边栏' : '展开侧边栏'}
+              aria-label="打开导航菜单"
             >
-              {sidebarOpen ? (
-                <PanelLeftClose size={18} strokeWidth={1.5} />
-              ) : (
-                <PanelLeftOpen size={18} strokeWidth={1.5} />
-              )}
+              <Menu size={18} strokeWidth={1.5} />
             </button>
           </div>
 
-          <div className="relative flex items-center gap-1.5">
+          <div className="flex items-center gap-1.5">
             {/* Dark Mode Toggle (Soft Dusk Slate C) */}
             <button
               type="button"
@@ -317,82 +399,84 @@ export const AppShell: React.FC = () => {
               <span className="hidden sm:inline">{isDark ? '浅色' : '暗色'}</span>
             </button>
 
-            <button
-              type="button"
-              onClick={() => setNotifOpen((v) => !v)}
-              className="icon-btn w-8 h-8 relative"
-              aria-label="站内通知"
-            >
-              <Bell size={16} strokeWidth={1.5} />
-              {unread > 0 && (
-                <span
-                  className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full"
-                  style={{ background: 'var(--c-primary)' }}
-                />
-              )}
-            </button>
+            <div ref={notifWrapRef} className="relative">
+              <button
+                type="button"
+                onClick={() => setNotifOpen((v) => !v)}
+                className="icon-btn w-8 h-8 relative"
+                aria-label="站内通知"
+              >
+                <Bell size={16} strokeWidth={1.5} />
+                {unread > 0 && (
+                  <span
+                    className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full"
+                    style={{ background: 'var(--c-primary)' }}
+                  />
+                )}
+              </button>
 
-            {notifOpen && (
-              <div className="pop-panel absolute right-0 top-11 w-80 sm:w-96 z-40 overflow-hidden">
-                <div
-                  className="px-4 py-3 flex items-center justify-between border-b"
-                  style={{ borderColor: 'var(--c-hairline)' }}
-                >
-                  <span className="text-xs font-semibold" style={{ color: 'var(--c-text)' }}>
-                    站内消息（{unread} 条未读）
-                  </span>
-                  {unread > 0 && (
-                    <button
-                      type="button"
-                      onClick={handleReadAll}
-                      className="text-xs inline-flex items-center gap-1 cursor-pointer"
-                      style={{ color: 'var(--c-primary)' }}
-                    >
-                      <CheckCheck size={13} strokeWidth={1.5} />
-                      全部已读
-                    </button>
-                  )}
-                </div>
-                <div className="max-h-80 overflow-y-auto divide-y" style={{ borderColor: 'var(--c-hairline)' }}>
-                  {(notifData?.items || []).length === 0 ? (
-                    <div className="p-6 text-center text-xs" style={{ color: 'var(--c-text-3)' }}>
-                      暂无消息通知
-                    </div>
-                  ) : (
-                    (notifData?.items || []).map((n) => (
+              {notifOpen && (
+                <div className="pop-panel absolute right-0 top-11 w-80 sm:w-96 z-40 overflow-hidden">
+                  <div
+                    className="px-4 py-3 flex items-center justify-between border-b"
+                    style={{ borderColor: 'var(--c-hairline)' }}
+                  >
+                    <span className="text-xs font-semibold" style={{ color: 'var(--c-text)' }}>
+                      站内消息（{unread} 条未读）
+                    </span>
+                    {unread > 0 && (
                       <button
-                        key={n.id}
                         type="button"
-                        onClick={() => handleMarkRead(n)}
-                        className="w-full px-4 py-3 text-left hover-row cursor-pointer block"
-                        style={{ borderColor: 'var(--c-hairline)' }}
+                        onClick={handleReadAll}
+                        className="text-xs inline-flex items-center gap-1 cursor-pointer"
+                        style={{ color: 'var(--c-primary)' }}
                       >
-                        <div className="flex items-center justify-between gap-2">
-                          <span
-                            className="text-xs font-medium truncate flex items-center gap-1.5"
-                            style={{ color: 'var(--c-text)' }}
-                          >
-                            {!n.is_read && (
-                              <span
-                                className="w-1.5 h-1.5 rounded-full shrink-0"
-                                style={{ background: 'var(--c-primary)' }}
-                              />
-                            )}
-                            {n.title}
-                          </span>
-                          <span className="text-[11px] num shrink-0" style={{ color: 'var(--c-text-3)' }}>
-                            {fmtDate(n.created_at)}
-                          </span>
-                        </div>
-                        <p className="text-xs mt-1 line-clamp-2" style={{ color: 'var(--c-text-2)' }}>
-                          {n.content}
-                        </p>
+                        <CheckCheck size={13} strokeWidth={1.5} />
+                        全部已读
                       </button>
-                    ))
-                  )}
+                    )}
+                  </div>
+                  <div className="max-h-80 overflow-y-auto divide-y" style={{ borderColor: 'var(--c-hairline)' }}>
+                    {(notifData?.items || []).length === 0 ? (
+                      <div className="p-6 text-center text-xs" style={{ color: 'var(--c-text-3)' }}>
+                        暂无消息通知
+                      </div>
+                    ) : (
+                      (notifData?.items || []).map((n) => (
+                        <button
+                          key={n.id}
+                          type="button"
+                          onClick={() => handleMarkRead(n)}
+                          className="w-full px-4 py-3 text-left hover-row cursor-pointer block"
+                          style={{ borderColor: 'var(--c-hairline)' }}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span
+                              className="text-xs font-medium truncate flex items-center gap-1.5"
+                              style={{ color: 'var(--c-text)' }}
+                            >
+                              {!n.is_read && (
+                                <span
+                                  className="w-1.5 h-1.5 rounded-full shrink-0"
+                                  style={{ background: 'var(--c-primary)' }}
+                                />
+                              )}
+                              {n.title}
+                            </span>
+                            <span className="text-[11px] num shrink-0" style={{ color: 'var(--c-text-3)' }}>
+                              {fmtDate(n.created_at)}
+                            </span>
+                          </div>
+                          <p className="text-xs mt-1 line-clamp-2" style={{ color: 'var(--c-text-2)' }}>
+                            {n.content}
+                          </p>
+                        </button>
+                      ))
+                    )}
+                  </div>
                 </div>
-              </div>
-            )}
+              )}
+            </div>
           </div>
         </header>
 

@@ -35,8 +35,8 @@ func (s *Server) ListProjects(c *gin.Context) {
 	if kw := strings.TrimSpace(c.Query("q")); kw != "" {
 		like := "%" + kw + "%"
 		q = q.Joins("LEFT JOIN customers ON customers.id = projects.customer_id").
-			Where("projects.project_code LIKE ? OR projects.name LIKE ? OR projects.group_chat_name LIKE ? OR customers.name LIKE ?",
-				like, like, like, like)
+			Where("projects.project_code LIKE ? OR projects.name LIKE ? OR customers.name LIKE ?",
+				like, like, like)
 	}
 	if st := c.Query("status"); st != "" && st != "all" {
 		q = q.Where("projects.status = ?", st)
@@ -126,7 +126,6 @@ func (s *Server) CreateProject(c *gin.Context) {
 		CustomerID         uint   `json:"customer_id"`
 		NewCustomerName    string `json:"new_customer_name"`
 		NewCustomerCompany string `json:"new_customer_company"`
-		GroupChatName      string `json:"group_chat_name"`
 		ProjectDate        string `json:"project_date" binding:"required"`
 		InitialQuote       string `json:"initial_quote" binding:"required"`
 		AttachmentsJSON    string `json:"attachments_json"`
@@ -265,7 +264,6 @@ func (s *Server) CreateProject(c *gin.Context) {
 			DepartmentID:    deptID,
 			OwnerID:         ownerID,
 			CustomerID:      custID,
-			GroupChatName:   strings.TrimSpace(req.GroupChatName),
 			ProjectDate:     pDate,
 			CurrentQuote:    quote,
 			Status:          domain.ProjectStatusActive,
@@ -413,7 +411,6 @@ func (s *Server) UpdateProject(c *gin.Context) {
 		Name            *string `json:"name"`
 		OwnerID         *uint   `json:"owner_id"`
 		CustomerID      *uint   `json:"customer_id"`
-		GroupChatName   *string `json:"group_chat_name"`
 		ProjectDate     *string `json:"project_date"`
 		AttachmentsJSON *string `json:"attachments_json"`
 		DocLinksJSON    *string `json:"doc_links_json"`
@@ -459,9 +456,6 @@ func (s *Server) UpdateProject(c *gin.Context) {
 		}
 		if req.CustomerID != nil && *req.CustomerID > 0 {
 			updates["customer_id"] = *req.CustomerID
-		}
-		if req.GroupChatName != nil {
-			updates["group_chat_name"] = strings.TrimSpace(*req.GroupChatName)
 		}
 		if req.ProjectDate != nil {
 			if t, err := time.ParseInLocation("2006-01-02", *req.ProjectDate, time.Local); err == nil {
