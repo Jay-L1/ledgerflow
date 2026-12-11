@@ -37,9 +37,17 @@ const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) =
   return <>{children}</>;
 };
 
+const DashboardRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { hasRole } = useAuth();
+  if (!hasRole('boss', 'finance', 'hr')) return <Navigate to="/projects" replace />;
+  return <>{children}</>;
+};
+
 const BossOnlyRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { hasRole } = useAuth();
-  if (!hasRole('boss')) return <Navigate to="/" replace />;
+  if (!hasRole('boss')) {
+    return <Navigate to={hasRole('finance', 'hr') ? '/' : '/projects'} replace />;
+  }
   return <>{children}</>;
 };
 
@@ -59,7 +67,14 @@ export const App: React.FC = () => {
                   </ProtectedRoute>
                 }
               >
-                <Route index element={<DashboardPage />} />
+                <Route
+                  index
+                  element={
+                    <DashboardRoute>
+                      <DashboardPage />
+                    </DashboardRoute>
+                  }
+                />
                 <Route path="projects" element={<ProjectsPage />} />
                 <Route path="projects/:id" element={<ProjectDetailPage />} />
                 <Route path="payments" element={<PaymentsPage />} />

@@ -69,8 +69,8 @@ func (s *Server) Router() *gin.Engine {
 		// Lookups usable by all authenticated users
 		api.GET("/meta/options", s.GetMetaOptions)
 
-		// Dashboard
-		api.GET("/dashboard/overview", s.DashboardOverview)
+		// Dashboard (hidden from pure sales & leader roles)
+		api.GET("/dashboard/overview", middleware.RequireRoles(domain.RoleBoss, domain.RoleFinance, domain.RoleHR), s.DashboardOverview)
 
 		// Projects
 		api.GET("/projects", s.ListProjects)

@@ -259,6 +259,10 @@ func (s *Server) DashboardOverview(c *gin.Context) {
 	totalProjects := len(projects)
 	activeCount := 0
 	completedCount := 0
+	collectedProjects := 0      // 已全额回款项目数
+	partialReceiptProjects := 0 // 部分回款项目数
+	unpaidProjects := 0         // 未回款项目数
+	receivedProjects := 0       // 有回款记录项目数（全额 + 部分）
 	totalQuote := domain.Zero
 	totalPaidCost := domain.Zero
 	totalPendingCost := domain.Zero
@@ -268,10 +272,10 @@ func (s *Server) DashboardOverview(c *gin.Context) {
 	totalReceived := domain.Zero
 
 	type monthAgg struct {
-		Month  string          `json:"month"`
-		Quote  decimal.Decimal `json:"quote"`
-		Cost   decimal.Decimal `json:"cost"`
-		Net    decimal.Decimal `json:"net"`
+		Month   string          `json:"month"`
+		Quote   decimal.Decimal `json:"quote"`
+		Cost    decimal.Decimal `json:"cost"`
+		Net     decimal.Decimal `json:"net"`
 		Reserve decimal.Decimal `json:"reserve"`
 	}
 	monthMap := make(map[string]*monthAgg)
@@ -279,7 +283,11 @@ func (s *Server) DashboardOverview(c *gin.Context) {
 	type deptAgg struct {
 		DepartmentName string          `json:"department_name"`
 		ProjectCount   int             `json:"project_count"`
+		CompletedCount int             `json:"completed_count"`
 		Quote          decimal.Decimal `json:"quote"`
+		PaidCost       decimal.Decimal `json:"paid_cost"`
+		GrossProfit    decimal.Decimal `json:"gross_profit"`
+		GrossRate      decimal.Decimal `json:"gross_rate"`
 		NetProfit      decimal.Decimal `json:"net_profit"`
 		Received       decimal.Decimal `json:"received"`
 	}
@@ -307,6 +315,17 @@ func (s *Server) DashboardOverview(c *gin.Context) {
 		}
 
 		fin, _, _ := service.ComputeProjectFinancials(s.DB, &p)
+		switch fin.ReceiptStatus {
+		case domain.ReceiptStatusFull:
+			collectedProjects++
+			receivedProjects++
+		case domain.ReceiptStatusPartial:
+			partialReceiptProjects++
+			receivedProjects++
+		default:
+			unpaidProjects++
+		}
+
 		totalQuote = totalQuote.Add(fin.Quote)
 		totalPaidCost = totalPaidCost.Add(fin.PaidCost)
 		totalPendingCost = totalPendingCost.Add(fin.PendingCost)
@@ -335,7 +354,12 @@ func (s *Server) DashboardOverview(c *gin.Context) {
 			deptMap[dName] = &deptAgg{DepartmentName: dName}
 		}
 		deptMap[dName].ProjectCount++
+		if p.Status == domain.ProjectStatusCompleted {
+			deptMap[dName].CompletedCount++
+		}
 		deptMap[dName].Quote = deptMap[dName].Quote.Add(fin.Quote)
+		deptMap[dName].PaidCost = deptMap[dName].PaidCost.Add(fin.PaidCost)
+		deptMap[dName].GrossProfit = deptMap[dName].GrossProfit.Add(fin.GrossProfit)
 		deptMap[dName].NetProfit = deptMap[dName].NetProfit.Add(fin.NetProfit)
 		deptMap[dName].Received = deptMap[dName].Received.Add(fin.ReceivedTotal)
 
@@ -364,6 +388,14 @@ func (s *Server) DashboardOverview(c *gin.Context) {
 
 	depts := make([]deptAgg, 0, len(deptMap))
 	for _, v := range deptMap {
+		if v.Quote.GreaterThan(domain.Zero) {
+			v.GrossRate = v.GrossProfit.Div(v.Quote).Mul(domain.Hundred).Round(1)
+		}
+		v.Quote = domain.RoundMoney(v.Quote)
+		v.PaidCost = domain.RoundMoney(v.PaidCost)
+		v.GrossProfit = domain.RoundMoney(v.GrossProfit)
+		v.NetProfit = domain.RoundMoney(v.NetProfit)
+		v.Received = domain.RoundMoney(v.Received)
 		depts = append(depts, *v)
 	}
 	sort.Slice(depts, func(i, j int) bool { return depts[i].Quote.GreaterThan(depts[j].Quote) })
@@ -419,27 +451,31 @@ func (s *Server) DashboardOverview(c *gin.Context) {
 
 	c.JSON(http.StatusOK, gin.H{
 		"kpi": gin.H{
-			"total_projects":   totalProjects,
-			"active_projects":  activeCount,
-			"completed_count":  completedCount,
-			"total_quote":      domain.RoundMoney(totalQuote),
-			"total_paid_cost":  domain.RoundMoney(totalPaidCost),
-			"pending_cost":     domain.RoundMoney(totalPendingCost),
-			"total_flex_fee":   domain.RoundMoney(totalFlexFee),
-			"total_gross":      domain.RoundMoney(totalGross),
-			"gross_rate":       grossRate,
-			"total_net":        domain.RoundMoney(totalNet),
-			"net_rate":         netRate,
-			"total_received":   domain.RoundMoney(totalReceived),
-			"unpaid_total":     unpaidTotal,
-			"receipt_rate":     receiptRate,
-			"pending_review":   pendingReviewCnt,
-			"pending_payment":  pendingPayCnt,
+			"total_projects":           totalProjects,
+			"active_projects":          activeCount,
+			"completed_count":          completedCount,
+			"collected_projects":       collectedProjects,
+			"partial_receipt_projects": partialReceiptProjects,
+			"unpaid_projects":          unpaidProjects,
+			"received_projects":        receivedProjects,
+			"total_quote":              domain.RoundMoney(totalQuote),
+			"total_paid_cost":          domain.RoundMoney(totalPaidCost),
+			"pending_cost":             domain.RoundMoney(totalPendingCost),
+			"total_flex_fee":           domain.RoundMoney(totalFlexFee),
+			"total_gross":              domain.RoundMoney(totalGross),
+			"gross_rate":               grossRate,
+			"total_net":                domain.RoundMoney(totalNet),
+			"net_rate":                 netRate,
+			"total_received":           domain.RoundMoney(totalReceived),
+			"unpaid_total":             unpaidTotal,
+			"receipt_rate":             receiptRate,
+			"pending_review":           pendingReviewCnt,
+			"pending_payment":          pendingPayCnt,
 		},
-		"monthly_trend":   months,
-		"departments":     depts,
-		"channels":        channelList,
-		"alerts":          alerts,
+		"monthly_trend": months,
+		"departments":   depts,
+		"channels":      channelList,
+		"alerts":        alerts,
 	})
 }
 

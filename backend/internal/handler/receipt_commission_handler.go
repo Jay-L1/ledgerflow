@@ -85,6 +85,10 @@ func (s *Server) CreateReceipt(c *gin.Context) {
 	if invStatus == "" {
 		invStatus = "unbilled"
 	}
+	invNo := strings.TrimSpace(req.InvoiceNo)
+	if invStatus == "unbilled" {
+		invNo = ""
+	}
 
 	// Rule #3: Late tail receipts are allowed even after project completion; does NOT touch locked snapshot!
 	rec := model.ProjectReceipt{
@@ -94,7 +98,7 @@ func (s *Server) CreateReceipt(c *gin.Context) {
 		ReceiptMethod:          strings.TrimSpace(req.ReceiptMethod),
 		VoucherAttachmentsJSON: defaultJSON(req.VoucherAttachmentsJSON),
 		InvoiceStatus:          invStatus,
-		InvoiceNo:              strings.TrimSpace(req.InvoiceNo),
+		InvoiceNo:              invNo,
 		InvoiceAttachmentsJSON: defaultJSON(req.InvoiceAttachmentsJSON),
 		Remark:                 strings.TrimSpace(req.Remark),
 		OperatorID:             u.ID,
@@ -157,9 +161,12 @@ func (s *Server) UpdateReceipt(c *gin.Context) {
 	}
 	if req.InvoiceStatus != nil {
 		updates["invoice_status"] = *req.InvoiceStatus
+		if *req.InvoiceStatus == "unbilled" {
+			updates["invoice_no"] = ""
+		}
 	}
-	if req.InvoiceNo != nil {
-		updates["invoice_no"] = *req.InvoiceNo
+	if req.InvoiceNo != nil && (req.InvoiceStatus == nil || *req.InvoiceStatus != "unbilled") {
+		updates["invoice_no"] = strings.TrimSpace(*req.InvoiceNo)
 	}
 	if req.InvoiceAttachmentsJSON != nil {
 		updates["invoice_attachments_json"] = *req.InvoiceAttachmentsJSON

@@ -632,4 +632,79 @@ func TestV2SecurityRedisOSSAndBusinessRules(t *testing.T) {
 	if !foundChineseStatus {
 		t.Fatalf("expected Chinese statuses in exported projects Excel")
 	}
+
+	// 11. Dashboard role access (hidden for pure sales & leader) + complete KPI fields
+	salesFreshCookies := env.login(t, "sales2")
+	if res := env.doJSON(t, salesFreshCookies, http.MethodGet, "/api/dashboard/overview", nil); res.Code != http.StatusForbidden {
+		t.Fatalf("expected sales to be forbidden from /api/dashboard/overview, got %d", res.Code)
+	}
+	if res := env.doJSON(t, leaderCookies, http.MethodGet, "/api/dashboard/overview", nil); res.Code != http.StatusForbidden {
+		t.Fatalf("expected leader to be forbidden from /api/dashboard/overview, got %d", res.Code)
+	}
+	if res := env.doJSON(t, financeCookies, http.MethodGet, "/api/dashboard/overview", nil); res.Code != http.StatusOK {
+		t.Fatalf("expected finance to access /api/dashboard/overview, got %d", res.Code)
+	}
+	if res := env.doJSON(t, hrCookies, http.MethodGet, "/api/dashboard/overview", nil); res.Code != http.StatusOK {
+		t.Fatalf("expected hr to access /api/dashboard/overview, got %d", res.Code)
+	}
+	dashRes := env.doJSON(t, bossCookies, http.MethodGet, "/api/dashboard/overview", nil)
+	if dashRes.Code != http.StatusOK {
+		t.Fatalf("expected boss to access /api/dashboard/overview, got %d %s", dashRes.Code, dashRes.Body.String())
+	}
+	var dashOut struct {
+		KPI struct {
+			TotalProjects          int    `json:"total_projects"`
+			ActiveProjects         int    `json:"active_projects"`
+			CompletedCount         int    `json:"completed_count"`
+			CollectedProjects      int    `json:"collected_projects"`
+			PartialReceiptProjects int    `json:"partial_receipt_projects"`
+			UnpaidProjects         int    `json:"unpaid_projects"`
+			TotalQuote             string `json:"total_quote"`
+			TotalPaidCost          string `json:"total_paid_cost"`
+			TotalGross             string `json:"total_gross"`
+			GrossRate              string `json:"gross_rate"`
+		} `json:"kpi"`
+	}
+	if err := json.Unmarshal(dashRes.Body.Bytes(), &dashOut); err != nil {
+		t.Fatalf("unmarshal dashboard response: %v", err)
+	}
+	if dashOut.KPI.TotalProjects == 0 || dashOut.KPI.CollectedProjects == 0 || dashOut.KPI.TotalQuote == "" || dashOut.KPI.TotalGross == "" || dashOut.KPI.GrossRate == "" {
+		t.Fatalf("unexpected dashboard KPI values: %+v", dashOut.KPI)
+	}
+	if dashOut.KPI.CollectedProjects+dashOut.KPI.PartialReceiptProjects+dashOut.KPI.UnpaidProjects != dashOut.KPI.TotalProjects {
+		t.Fatalf("receipt project buckets should sum to total_projects: %+v", dashOut.KPI)
+	}
+
+	// 12. Unbilled receipt clears invoice_no automatically
+	projListRes := env.doJSON(t, financeCookies, http.MethodGet, "/api/projects", nil)
+	var projListOut struct {
+		Items []struct {
+			ID uint `json:"id"`
+		} `json:"items"`
+	}
+	_ = json.Unmarshal(projListRes.Body.Bytes(), &projListOut)
+	if len(projListOut.Items) == 0 {
+		t.Fatalf("expected seeded projects")
+	}
+	recRes := env.doJSON(t, financeCookies, http.MethodPost, "/api/receipts", map[string]any{
+		"project_id":     projListOut.Items[0].ID,
+		"amount":         "100.00",
+		"received_at":    "2026-12-11",
+		"receipt_method": "对公转账",
+		"invoice_status": "unbilled",
+		"invoice_no":     "SHOULD-BE-CLEARED",
+	})
+	if recRes.Code != http.StatusCreated {
+		t.Fatalf("create unbilled receipt failed: %d %s", recRes.Code, recRes.Body.String())
+	}
+	var recOut struct {
+		Receipt struct {
+			InvoiceStatus string `json:"invoice_status"`
+			InvoiceNo     string `json:"invoice_no"`
+		} `json:"receipt"`
+	}
+	_ = json.Unmarshal(recRes.Body.Bytes(), &recOut)
+	if recOut.Receipt.InvoiceStatus != "unbilled" || recOut.Receipt.InvoiceNo != "" {
+		t.Fatalf("expected unbilled receipt to clear invoice_no, got %+v", recOut.Receipt)
+	}
 }

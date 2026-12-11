@@ -86,7 +86,14 @@ export const ReceiptsPage: React.FC = () => {
               onClick={() => {
                 setErr('');
                 setFiles([]);
-                setForm((f) => ({ ...f, project_id: projData?.items?.[0]?.id || 0, amount: '', invoice_no: '', remark: '' }));
+                setForm((f) => ({
+                  ...f,
+                  project_id: projData?.items?.[0]?.id || 0,
+                  amount: '',
+                  invoice_status: 'unbilled',
+                  invoice_no: '',
+                  remark: '',
+                }));
                 setOpen(true);
               }}
               className="btn-primary"
@@ -215,7 +222,13 @@ export const ReceiptsPage: React.FC = () => {
               <CustomSelect
                 value={form.invoice_status}
                 searchable={false}
-                onChange={(v) => setForm({ ...form, invoice_status: v })}
+                onChange={(v) =>
+                  setForm({
+                    ...form,
+                    invoice_status: v,
+                    invoice_no: v === 'unbilled' ? '' : form.invoice_no,
+                  })
+                }
                 options={[
                   { value: 'unbilled', label: '未开票' },
                   { value: 'special_vat', label: '已开专票' },
@@ -224,10 +237,12 @@ export const ReceiptsPage: React.FC = () => {
               />
             </div>
           </div>
-          <div>
-            <label className="block text-xs mb-1.5" style={{ color: 'var(--c-text-2)' }}>发票号码（选填）</label>
-            <input className="field-input" value={form.invoice_no} onChange={(e) => setForm({ ...form, invoice_no: e.target.value })} />
-          </div>
+          {form.invoice_status !== 'unbilled' && (
+            <div>
+              <label className="block text-xs mb-1.5" style={{ color: 'var(--c-text-2)' }}>发票号码（选填）</label>
+              <input className="field-input" value={form.invoice_no} onChange={(e) => setForm({ ...form, invoice_no: e.target.value })} />
+            </div>
+          )}
           <div>
             <label className="block text-xs mb-1.5" style={{ color: 'var(--c-text-2)' }}>回款凭证</label>
             <FileUploader files={files} onChange={setFiles} label="上传回款凭证" />

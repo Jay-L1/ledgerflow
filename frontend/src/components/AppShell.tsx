@@ -47,19 +47,21 @@ export const AppShell: React.FC = () => {
     enabled: !loggingOut,
   });
 
+  const canViewDashboard = hasRole('boss', 'finance', 'hr');
+
   const { data: dashMeta } = useQuery({
     queryKey: ['dashboard', 'overview'],
     queryFn: () => apiFetch<any>('/api/dashboard/overview'),
     staleTime: 20_000,
-    enabled: !loggingOut,
+    enabled: !loggingOut && canViewDashboard,
   });
 
   const unread = notifData?.unread ?? 0;
-  const pendingReview = dashMeta?.kpi?.pending_review ?? 0;
+  const pendingReview = canViewDashboard ? (dashMeta?.kpi?.pending_review ?? 0) : 0;
 
-  // V2 Rule #11: System Settings is exclusively open to Admin (boss)
+  // Dashboard hidden for pure sales/leader; System Settings exclusively open to Admin (boss)
   const navItems = [
-    { to: '/', label: '经营概览', icon: LayoutGrid, show: true, end: true },
+    { to: '/', label: '经营概览', icon: LayoutGrid, show: canViewDashboard, end: true },
     { to: '/projects', label: '项目台账', icon: FolderKanban, show: true },
     {
       to: '/payments',
@@ -143,7 +145,7 @@ export const AppShell: React.FC = () => {
             >
               LF
             </div>
-            <span className="text-[14px] font-semibold tracking-tight" style={{ color: 'var(--c-text)' }}>
+            <span className="text-[14px] font-semibold tracking-tight whitespace-nowrap" style={{ color: 'var(--c-text)' }}>
               LedgerFlow 台账
             </span>
           </div>

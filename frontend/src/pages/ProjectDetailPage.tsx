@@ -1309,7 +1309,13 @@ export const ProjectDetailPage: React.FC = () => {
               <CustomSelect
                 value={receiptForm.invoice_status}
                 searchable={false}
-                onChange={(v) => setReceiptForm({ ...receiptForm, invoice_status: v })}
+                onChange={(v) =>
+                  setReceiptForm({
+                    ...receiptForm,
+                    invoice_status: v,
+                    invoice_no: v === 'unbilled' ? '' : receiptForm.invoice_no,
+                  })
+                }
                 options={[
                   { value: 'unbilled', label: '未开票' },
                   { value: 'special_vat', label: '已开专票' },
@@ -1318,10 +1324,12 @@ export const ProjectDetailPage: React.FC = () => {
               />
             </div>
           </div>
-          <div>
-            <label className="block text-xs mb-1.5" style={{ color: 'var(--c-text-2)' }}>发票号码（选填）</label>
-            <input className="field-input" value={receiptForm.invoice_no} onChange={(e) => setReceiptForm({ ...receiptForm, invoice_no: e.target.value })} />
-          </div>
+          {receiptForm.invoice_status !== 'unbilled' && (
+            <div>
+              <label className="block text-xs mb-1.5" style={{ color: 'var(--c-text-2)' }}>发票号码（选填）</label>
+              <input className="field-input" value={receiptForm.invoice_no} onChange={(e) => setReceiptForm({ ...receiptForm, invoice_no: e.target.value })} />
+            </div>
+          )}
           <div>
             <label className="block text-xs mb-1.5" style={{ color: 'var(--c-text-2)' }}>回款凭证截图 / 回单</label>
             <FileUploader files={receiptFiles} onChange={setReceiptFiles} label="上传回款凭证" />

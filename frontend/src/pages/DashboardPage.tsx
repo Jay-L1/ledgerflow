@@ -68,23 +68,86 @@ export const DashboardPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Equal-Width 4-Column KPI Grid */}
+      {/* Row 1: Project Count KPIs */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="surface-card px-5 py-4">
+          <div className="text-xs font-medium" style={{ color: 'var(--c-text-3)' }}>
+            总项目数
+          </div>
+          <div className="mt-2 flex items-baseline gap-1.5">
+            <span className="text-2xl font-semibold num tracking-tight" style={{ color: 'var(--c-text)' }}>
+              {kpi.total_projects ?? 0}
+            </span>
+            <span className="text-xs" style={{ color: 'var(--c-text-3)' }}>个</span>
+          </div>
+          <div className="text-xs num mt-1.5 truncate" style={{ color: 'var(--c-text-3)' }}>
+            含执行中 {kpi.active_projects ?? 0} · 已完成 {kpi.completed_count ?? 0}
+          </div>
+        </div>
+
+        <div className="surface-card px-5 py-4">
+          <div className="text-xs font-medium" style={{ color: 'var(--c-text-3)' }}>
+            执行中项目数
+          </div>
+          <div className="mt-2 flex items-baseline gap-1.5">
+            <span className="text-2xl font-semibold num tracking-tight" style={{ color: 'var(--c-primary)' }}>
+              {kpi.active_projects ?? 0}
+            </span>
+            <span className="text-xs" style={{ color: 'var(--c-text-3)' }}>个</span>
+          </div>
+          <div className="text-xs num mt-1.5 truncate" style={{ color: 'var(--c-text-3)' }}>
+            占总项目 {kpi.total_projects > 0 ? ((kpi.active_projects / kpi.total_projects) * 100).toFixed(1) : '0.0'}%
+          </div>
+        </div>
+
+        <div className="surface-card px-5 py-4">
+          <div className="text-xs font-medium" style={{ color: 'var(--c-text-3)' }}>
+            已完成项目数
+          </div>
+          <div className="mt-2 flex items-baseline gap-1.5">
+            <span className="text-2xl font-semibold num tracking-tight" style={{ color: 'var(--c-pos)' }}>
+              {kpi.completed_count ?? 0}
+            </span>
+            <span className="text-xs" style={{ color: 'var(--c-text-3)' }}>个</span>
+          </div>
+          <div className="text-xs num mt-1.5 truncate" style={{ color: 'var(--c-text-3)' }}>
+            完成率 {kpi.total_projects > 0 ? ((kpi.completed_count / kpi.total_projects) * 100).toFixed(1) : '0.0'}%
+          </div>
+        </div>
+
+        <div className="surface-card px-5 py-4">
+          <div className="text-xs font-medium" style={{ color: 'var(--c-text-3)' }}>
+            已回款项目数
+          </div>
+          <div className="mt-2 flex items-baseline gap-1.5">
+            <span className="text-2xl font-semibold num tracking-tight" style={{ color: 'var(--c-pos)' }}>
+              {kpi.collected_projects ?? 0}
+            </span>
+            <span className="text-xs" style={{ color: 'var(--c-text-3)' }}>个（已全额回款）</span>
+          </div>
+          <div className="text-xs num mt-1.5 truncate" style={{ color: 'var(--c-text-3)' }}>
+            部分回款 {kpi.partial_receipt_projects ?? 0} · 未回款 {kpi.unpaid_projects ?? 0}
+          </div>
+        </div>
+      </div>
+
+      {/* Row 2: Core Financial & Gross Profit KPIs */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="surface-card p-5">
           <div className="text-xs font-medium" style={{ color: 'var(--c-text-3)' }}>
-            累计项目报价
+            总报价金额 (元)
           </div>
           <div className="mt-3">
             <MoneyDisplay value={kpi.total_quote} size="lg" />
           </div>
           <div className="text-xs num mt-2 truncate" style={{ color: 'var(--c-text-3)' }}>
-            共 {kpi.total_projects} 个项目 · 执行中 {kpi.active_projects}
+            已回款 {fmtMoney(kpi.total_received)} · 回款率 {kpi.receipt_rate}%
           </div>
         </div>
 
         <div className="surface-card p-5">
           <div className="text-xs font-medium" style={{ color: 'var(--c-text-3)' }}>
-            已发生成本
+            总成本总额 (元)
           </div>
           <div className="mt-3">
             <MoneyDisplay value={kpi.total_paid_cost} size="lg" />
@@ -96,29 +159,34 @@ export const DashboardPage: React.FC = () => {
 
         <div className="surface-card p-5">
           <div className="text-xs font-medium" style={{ color: 'var(--c-text-3)' }}>
-            估算项目净利润
+            总毛利润 (元)
           </div>
           <div className="mt-3">
             <MoneyDisplay
-              value={kpi.total_net}
+              value={kpi.total_gross}
               size="lg"
-              color={Number(kpi.total_net) < 0 ? 'var(--c-neg)' : 'var(--c-pos)'}
+              color={Number(kpi.total_gross) < 0 ? 'var(--c-neg)' : 'var(--c-pos)'}
             />
           </div>
           <div className="text-xs num mt-2 truncate" style={{ color: 'var(--c-text-3)' }}>
-            总利润率 {kpi.gross_rate}% · 净利率 {kpi.net_rate}%
+            估算净利润 {fmtMoney(kpi.total_net)}
           </div>
         </div>
 
         <div className="surface-card p-5">
           <div className="text-xs font-medium" style={{ color: 'var(--c-text-3)' }}>
-            累计已回款
+            整体毛利率
           </div>
           <div className="mt-3">
-            <MoneyDisplay value={kpi.total_received} size="lg" />
+            <span
+              className="text-2xl font-semibold num tracking-tight"
+              style={{ color: Number(kpi.gross_rate) < 0 ? 'var(--c-neg)' : 'var(--c-pos)' }}
+            >
+              {kpi.gross_rate ?? '0'}%
+            </span>
           </div>
           <div className="text-xs num mt-2 truncate" style={{ color: 'var(--c-text-3)' }}>
-            回款率 {kpi.receipt_rate}% · 待回 {fmtMoney(kpi.unpaid_total)}
+            估算净利率 {kpi.net_rate}% · 待回 {fmtMoney(kpi.unpaid_total)}
           </div>
         </div>
       </div>
@@ -354,7 +422,10 @@ export const DashboardPage: React.FC = () => {
                 <tr>
                   <th scope="col">业务小组</th>
                   <th scope="col" style={{ textAlign: 'right' }}>项目数</th>
-                  <th scope="col" style={{ textAlign: 'right' }}>累计报价</th>
+                  <th scope="col" style={{ textAlign: 'right' }}>总报价</th>
+                  <th scope="col" style={{ textAlign: 'right' }}>总成本</th>
+                  <th scope="col" style={{ textAlign: 'right' }}>总毛利润</th>
+                  <th scope="col" style={{ textAlign: 'right' }}>毛利率</th>
                   <th scope="col" style={{ textAlign: 'right' }}>累计已回款</th>
                   <th scope="col" style={{ textAlign: 'right' }}>估算净利润</th>
                 </tr>
@@ -365,6 +436,25 @@ export const DashboardPage: React.FC = () => {
                     <td className="font-medium">{d.department_name}</td>
                     <td className="num" style={{ textAlign: 'right' }}>{d.project_count}</td>
                     <td className="num" style={{ textAlign: 'right' }}>{fmtMoney(d.quote)}</td>
+                    <td className="num" style={{ textAlign: 'right' }}>{fmtMoney(d.paid_cost)}</td>
+                    <td
+                      className="num font-medium"
+                      style={{
+                        textAlign: 'right',
+                        color: Number(d.gross_profit) < 0 ? 'var(--c-neg)' : 'var(--c-text)',
+                      }}
+                    >
+                      {fmtMoney(d.gross_profit)}
+                    </td>
+                    <td
+                      className="num"
+                      style={{
+                        textAlign: 'right',
+                        color: Number(d.gross_rate) < 0 ? 'var(--c-neg)' : 'var(--c-text-2)',
+                      }}
+                    >
+                      {d.gross_rate ?? '0'}%
+                    </td>
                     <td className="num" style={{ textAlign: 'right' }}>{fmtMoney(d.received)}</td>
                     <td
                       className="num font-medium"
