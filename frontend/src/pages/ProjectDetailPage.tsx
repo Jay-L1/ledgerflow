@@ -20,7 +20,6 @@ import {
   MoneyDisplay,
   StatusPill,
   FileUploader,
-  DocLinksEditor,
   PAYMENT_STATUS_META,
   RECEIPT_STATUS_META,
 } from '../components/UI';
@@ -83,7 +82,19 @@ export const ProjectDetailPage: React.FC = () => {
     submit_immediately: true,
   });
   const [payFiles, setPayFiles] = useState<FileItem[]>([]);
-  const [payLinks, setPayLinks] = useState<DocLink[]>([]);
+  const [quickAccOpen, setQuickAccOpen] = useState(false);
+  const [quickAccSaving, setQuickAccSaving] = useState(false);
+  const [quickAccErr, setQuickAccErr] = useState('');
+  const [quickAccForm, setQuickAccForm] = useState({
+    supplier_id: 0,
+    supplier_name: '',
+    channel_id: 0,
+    payee_name: '',
+    bank_name: '',
+    bank_account_no: '',
+    account_info: '',
+    save_to_library: true,
+  });
 
   const [feeModal, setFeeModal] = useState(false);
   const [feeForm, setFeeForm] = useState({
@@ -232,7 +243,18 @@ export const ProjectDetailPage: React.FC = () => {
                   submit_immediately: true,
                 });
                 setPayFiles([]);
-                setPayLinks([]);
+                setQuickAccErr('');
+                setQuickAccOpen(activeAccounts.length === 0);
+                setQuickAccForm({
+                  supplier_id: 0,
+                  supplier_name: '',
+                  channel_id: meta?.channels?.[0]?.id || 0,
+                  payee_name: '',
+                  bank_name: '',
+                  bank_account_no: '',
+                  account_info: '',
+                  save_to_library: true,
+                });
                 setPayModal(true);
               }}
               className="btn-primary"
@@ -622,11 +644,17 @@ export const ProjectDetailPage: React.FC = () => {
                                 e.stopPropagation();
                                 setInspectPayment(p);
                               }}
-                              className="inline-flex items-center gap-1 text-xs cursor-pointer hover:underline"
-                              style={{ color: 'var(--c-primary)' }}
+                              className="inline-flex items-center gap-1 text-xs cursor-pointer hover:underline font-medium"
+                              style={{ color: p.status === 'pending_review' && hasRole('finance', 'boss') ? 'var(--c-warn)' : 'var(--c-primary)' }}
                             >
                               <Eye size={13} strokeWidth={1.5} />
-                              <span>查看凭证</span>
+                              <span>
+                                {p.status === 'pending_review' && hasRole('finance', 'boss')
+                                  ? '审核 / 明细'
+                                  : p.status === 'pending_payment' && hasRole('finance', 'boss')
+                                  ? '打款 / 明细'
+                                  : '查看凭证'}
+                              </span>
                             </button>
                           </td>
                         </tr>
@@ -976,7 +1004,11 @@ export const ProjectDetailPage: React.FC = () => {
       </div>
 
       {/* Single Payment Voucher Inspection Modal (V2 Rule #7) */}
-      <PaymentVoucherModal payment={inspectPayment} onClose={() => setInspectPayment(null)} />
+      <PaymentVoucherModal
+        payment={inspectPayment}
+        onClose={() => setInspectPayment(null)}
+        onUpdated={refresh}
+      />
 
       {/* Modals */}
       <Modal open={quoteModal} title="调整项目报价" onClose={() => setQuoteModal(false)}>
@@ -1154,7 +1186,7 @@ export const ProjectDetailPage: React.FC = () => {
                     amount: payForm.amount,
                     remark: payForm.remark,
                     apply_attachments_json: JSON.stringify(payFiles),
-                    doc_links_json: JSON.stringify(payLinks),
+                    doc_links_json: '[]',
                     submit_immediately: payForm.submit_immediately,
                   }),
                 }),
@@ -1163,23 +1195,263 @@ export const ProjectDetailPage: React.FC = () => {
           }}
           className="space-y-4"
         >
-          <div>
-            <label className="block text-xs mb-1.5" style={{ color: 'var(--c-text-2)' }}>项目付款账户（单申请仅选单一渠道）*</label>
-            {activeAccounts.length === 0 ? (
-              <div className="text-xs p-3 rounded-[10px]" style={{ background: 'var(--c-warn-soft)', color: 'var(--c-warn)' }}>
-                该项目尚未配置启用付款账户，请先在「付款账户」标签页添加。
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <label className="block text-xs" style={{ color: 'var(--c-text-2)' }}>
+                项目付款账户（单申请仅选单一渠道）*
+              </label>
+              <button
+                type="button"
+                onClick={() => {
+                  setQuickAccErr('');
+                  setQuickAccOpen((v) => !v);
+                  if (!quickAccForm.channel_id && meta?.channels?.[0]?.id) {
+                    setQuickAccForm((f) => ({ ...f, channel_id: meta.channels[0].id }));
+                  }
+                }}
+                className="text-xs font-medium cursor-pointer"
+                style={{ color: 'var(--c-primary)' }}
+              >
+                {quickAccOpen ? '收起快速添加' : '+ 快速添加付款账户'}
+              </button>
+            </div>
+
+            {activeAccounts.length === 0 && !quickAccOpen ? (
+              <div
+                className="text-xs p-3 rounded-[10px] flex items-center justify-between gap-2"
+                style={{ background: 'var(--c-warn-soft)', color: 'var(--c-warn)' }}
+              >
+                <span>该项目尚未配置启用付款账户</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQuickAccErr('');
+                    setQuickAccForm((f) => ({ ...f, channel_id: f.channel_id || meta?.channels?.[0]?.id || 0 }));
+                    setQuickAccOpen(true);
+                  }}
+                  className="font-semibold underline cursor-pointer shrink-0"
+                >
+                  立即添加
+                </button>
               </div>
-            ) : (
+            ) : activeAccounts.length > 0 ? (
               <CustomSelect
                 value={String(payForm.payment_account_id)}
                 onChange={(v) => setPayForm({ ...payForm, payment_account_id: Number(v) })}
                 options={activeAccounts.map((a) => ({
                   value: String(a.id),
                   label: `${a.supplier_name} · ${a.channel?.name || ''}`,
-                  description: a.account_info || (a.channel && Number(a.channel.fee_rate) > 0 ? `手续费 ${fmtPercent(a.channel.fee_rate, true)}` : undefined),
+                  description:
+                    a.account_info ||
+                    (a.channel && Number(a.channel.fee_rate) > 0
+                      ? `手续费 ${fmtPercent(a.channel.fee_rate, true)}`
+                      : undefined),
                 }))}
               />
-            )}
+            ) : null}
+
+            {/* Inline Quick-Add Payment Account Panel */}
+            {quickAccOpen && (() => {
+              const qCh = (meta?.channels || []).find((c: any) => c.id === quickAccForm.channel_id);
+              const qCorp = isCorporateChannel(qCh?.name);
+              const handleQuickAddAccount = async () => {
+                setQuickAccErr('');
+                if (!quickAccForm.supplier_name.trim()) {
+                  setQuickAccErr('请填写供应商 / 收款方名称');
+                  return;
+                }
+                if (!quickAccForm.channel_id) {
+                  setQuickAccErr('请选择付款渠道');
+                  return;
+                }
+                if (qCorp && (!quickAccForm.payee_name.trim() || !quickAccForm.bank_name.trim() || !quickAccForm.bank_account_no.trim())) {
+                  setQuickAccErr('对公账户请完整填写收款人全称、开户行与银行账号');
+                  return;
+                }
+                setQuickAccSaving(true);
+                try {
+                  const res = await apiFetch<{ payment_account: ProjectPaymentAccount }>(
+                    `/api/projects/${proj.id}/payment-accounts`,
+                    {
+                      method: 'POST',
+                      body: JSON.stringify({
+                        supplier_id: quickAccForm.supplier_id || null,
+                        supplier_name: quickAccForm.supplier_name.trim(),
+                        channel_id: Number(quickAccForm.channel_id),
+                        payee_name: qCorp ? quickAccForm.payee_name.trim() : '',
+                        bank_name: qCorp ? quickAccForm.bank_name.trim() : '',
+                        bank_account_no: qCorp ? quickAccForm.bank_account_no.trim() : '',
+                        account_info: qCorp ? '' : quickAccForm.account_info.trim(),
+                        save_to_library: quickAccForm.save_to_library,
+                      }),
+                    }
+                  );
+                  await refresh();
+                  if (res?.payment_account?.id) {
+                    setPayForm((p) => ({ ...p, payment_account_id: res.payment_account.id }));
+                  }
+                  setQuickAccForm({
+                    supplier_id: 0,
+                    supplier_name: '',
+                    channel_id: meta?.channels?.[0]?.id || 0,
+                    payee_name: '',
+                    bank_name: '',
+                    bank_account_no: '',
+                    account_info: '',
+                    save_to_library: true,
+                  });
+                  setQuickAccOpen(false);
+                } catch (ex: any) {
+                  setQuickAccErr(ex?.message || '快速添加账户失败');
+                } finally {
+                  setQuickAccSaving(false);
+                }
+              };
+
+              return (
+                <div
+                  className="p-3.5 rounded-[12px] space-y-3 border"
+                  style={{ background: 'var(--c-elevated)', borderColor: 'var(--c-hairline-strong)' }}
+                >
+                  <div className="text-xs font-semibold" style={{ color: 'var(--c-text)' }}>
+                    快速新增本项目付款账户
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block text-[11px] mb-1" style={{ color: 'var(--c-text-3)' }}>
+                        从常用供应商选取（可选）
+                      </label>
+                      <CustomSelect
+                        size="sm"
+                        value={String(quickAccForm.supplier_id)}
+                        placeholder="手动输入或搜索供应商"
+                        onChange={(v) => {
+                          const sid = Number(v);
+                          const sup = (meta?.suppliers || []).find((s: any) => s.id === sid);
+                          setQuickAccForm((f) => ({
+                            ...f,
+                            supplier_id: sid,
+                            supplier_name: sup ? sup.name : f.supplier_name,
+                            channel_id: sup?.default_channel_id || f.channel_id,
+                            account_info: sup?.account_info || f.account_info,
+                          }));
+                        }}
+                        options={[
+                          { value: '0', label: '手动输入新收款方' },
+                          ...(meta?.suppliers || []).map((s: any) => ({
+                            value: String(s.id),
+                            label: s.name,
+                            description: s.category || undefined,
+                          })),
+                        ]}
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] mb-1" style={{ color: 'var(--c-text-3)' }}>
+                        付款渠道 *
+                      </label>
+                      <CustomSelect
+                        size="sm"
+                        value={String(quickAccForm.channel_id)}
+                        searchable={false}
+                        onChange={(v) => setQuickAccForm((f) => ({ ...f, channel_id: Number(v) }))}
+                        options={(meta?.channels || []).map((c: any) => ({
+                          value: String(c.id),
+                          label: c.name,
+                          description:
+                            c.is_flex_employment || Number(c.fee_rate) > 0
+                              ? `含手续费 ${fmtPercent(c.fee_rate, true)}`
+                              : undefined,
+                        }))}
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] mb-1" style={{ color: 'var(--c-text-3)' }}>
+                      收款方 / 供应商名称 *
+                    </label>
+                    <input
+                      className="field-input"
+                      placeholder="例如：五毛一锤 / 博主批量结款"
+                      value={quickAccForm.supplier_name}
+                      onChange={(e) => setQuickAccForm((f) => ({ ...f, supplier_name: e.target.value }))}
+                    />
+                  </div>
+                  {qCorp ? (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div className="sm:col-span-2">
+                        <label className="block text-[11px] mb-1" style={{ color: 'var(--c-text-3)' }}>
+                          收款人全称 *
+                        </label>
+                        <input
+                          className="field-input"
+                          placeholder="请输入对公收款人全称"
+                          value={quickAccForm.payee_name}
+                          onChange={(e) => setQuickAccForm((f) => ({ ...f, payee_name: e.target.value }))}
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] mb-1" style={{ color: 'var(--c-text-3)' }}>
+                          开户行 *
+                        </label>
+                        <input
+                          className="field-input"
+                          placeholder="例如：招商银行上海分行"
+                          value={quickAccForm.bank_name}
+                          onChange={(e) => setQuickAccForm((f) => ({ ...f, bank_name: e.target.value }))}
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] mb-1" style={{ color: 'var(--c-text-3)' }}>
+                          银行账号 *
+                        </label>
+                        <input
+                          className="field-input mono"
+                          placeholder="请输入对公银行账号"
+                          value={quickAccForm.bank_account_no}
+                          onChange={(e) => setQuickAccForm((f) => ({ ...f, bank_account_no: e.target.value }))}
+                        />
+                      </div>
+                    </div>
+                  ) : (
+                    <div>
+                      <label className="block text-[11px] mb-1" style={{ color: 'var(--c-text-3)' }}>
+                        收款账户说明（选填）
+                      </label>
+                      <input
+                        className="field-input"
+                        placeholder="填写支付宝/微信/云账户或其他收款说明"
+                        value={quickAccForm.account_info}
+                        onChange={(e) => setQuickAccForm((f) => ({ ...f, account_info: e.target.value }))}
+                      />
+                    </div>
+                  )}
+                  {quickAccErr && (
+                    <div className="text-xs" style={{ color: 'var(--c-neg)' }}>
+                      {quickAccErr}
+                    </div>
+                  )}
+                  <div className="flex items-center justify-between pt-1">
+                    <label className="inline-flex items-center gap-1.5 text-xs cursor-pointer" style={{ color: 'var(--c-text-2)' }}>
+                      <input
+                        type="checkbox"
+                        checked={quickAccForm.save_to_library}
+                        onChange={(e) => setQuickAccForm((f) => ({ ...f, save_to_library: e.target.checked }))}
+                      />
+                      <span>同时沉淀到常用供应商库</span>
+                    </label>
+                    <button
+                      type="button"
+                      disabled={quickAccSaving}
+                      onClick={handleQuickAddAccount}
+                      className="btn-primary text-xs py-1.5"
+                    >
+                      {quickAccSaving ? '保存中...' : '保存并选中该账户'}
+                    </button>
+                  </div>
+                </div>
+              );
+            })()}
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
@@ -1190,10 +1462,6 @@ export const ProjectDetailPage: React.FC = () => {
               <label className="block text-xs mb-1.5" style={{ color: 'var(--c-text-2)' }}>付款金额（元）*</label>
               <input required type="number" step="0.01" min="0.01" className="field-input num" value={payForm.amount} onChange={(e) => setPayForm({ ...payForm, amount: e.target.value })} />
             </div>
-          </div>
-          <div>
-            <label className="block text-xs mb-1.5" style={{ color: 'var(--c-text-2)' }}>结款在线文档链接（选填）</label>
-            <DocLinksEditor links={payLinks} onChange={setPayLinks} />
           </div>
           <div>
             <label className="block text-xs mb-1.5" style={{ color: 'var(--c-text-2)' }}>结款明细或发票附件（选填）</label>
@@ -1207,7 +1475,7 @@ export const ProjectDetailPage: React.FC = () => {
           <div className="flex justify-end gap-2">
             <button
               type="submit"
-              disabled={activeAccounts.length === 0}
+              disabled={activeAccounts.length === 0 || !payForm.payment_account_id}
               onClick={() => setPayForm((p) => ({ ...p, submit_immediately: false }))}
               className="btn-ghost"
             >
@@ -1215,7 +1483,7 @@ export const ProjectDetailPage: React.FC = () => {
             </button>
             <button
               type="submit"
-              disabled={activeAccounts.length === 0}
+              disabled={activeAccounts.length === 0 || !payForm.payment_account_id}
               onClick={() => setPayForm((p) => ({ ...p, submit_immediately: true }))}
               className="btn-primary"
             >

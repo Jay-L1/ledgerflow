@@ -537,9 +537,17 @@ func TestV2SecurityRedisOSSAndBusinessRules(t *testing.T) {
 		t.Fatalf("OSS upload failed: %d %s", upW.Code, upW.Body.String())
 	}
 	var upResp struct {
-		UUID string `json:"uuid"`
+		UUID        string `json:"uuid"`
+		URL         string `json:"url"`
+		DownloadURL string `json:"download_url"`
 	}
 	_ = json.Unmarshal(upW.Body.Bytes(), &upResp)
+	if !strings.HasPrefix(upResp.URL, "https://mock-oss.example.com/ledgerflow-test/") {
+		t.Fatalf("expected upload response url to be direct signed OSS URL, got %q", upResp.URL)
+	}
+	if !strings.HasPrefix(upResp.DownloadURL, "https://mock-oss.example.com/ledgerflow-test/") {
+		t.Fatalf("expected upload response download_url to be direct signed OSS URL, got %q", upResp.DownloadURL)
+	}
 	dlW := env.doJSON(t, financeCookies, http.MethodGet, "/api/files/"+upResp.UUID+"?download=1", nil)
 	if dlW.Code != http.StatusFound || !strings.HasPrefix(dlW.Header().Get("Location"), "https://mock-oss.example.com/ledgerflow-test/") {
 		t.Fatalf("expected 302 redirect to signed OSS URL, got code=%d loc=%q", dlW.Code, dlW.Header().Get("Location"))
@@ -716,7 +724,7 @@ func TestV2SecurityRedisOSSAndBusinessRules(t *testing.T) {
 		} `json:"items"`
 	}
 	_ = json.Unmarshal(chRes.Body.Bytes(), &chOut)
-	expectedChannels := []string{"对公转账", "云账户", "支付宝", "微信", "其他对私渠道"}
+	expectedChannels := []string{"对公转账", "云账户", "支付宝", "微信", "其他"}
 	for _, want := range expectedChannels {
 		found := false
 		for _, got := range chOut.Items {

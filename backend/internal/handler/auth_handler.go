@@ -1,6 +1,8 @@
 package handler
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -187,6 +189,66 @@ func (s *Server) MarkAllNotificationsRead(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"ok": true})
 }
 
+func (s *Server) ossSignTTL() time.Duration {
+	if s.Cfg != nil && s.Cfg.OSSSignTTLSeconds > 0 {
+		return time.Duration(s.Cfg.OSSSignTTLSeconds) * time.Second
+	}
+	return 15 * time.Minute
+}
+
+// hydrateAttachmentJSON replaces stored attachment URLs with freshly signed Aliyun OSS URLs
+// so the frontend always displays direct OSS links and never hits expired signatures or local proxy paths.
+func (s *Server) hydrateAttachmentJSON(ctx context.Context, raw string) string {
+	if s.Storage == nil || raw == "" || raw == "[]" {
+		return raw
+	}
+	var items []map[string]any
+	if err := json.Unmarshal([]byte(raw), &items); err != nil || len(items) == 0 {
+		return raw
+	}
+	uuids := make([]string, 0, len(items))
+	for _, it := range items {
+		if id, ok := it["uuid"].(string); ok && id != "" {
+			uuids = append(uuids, id)
+		}
+	}
+	if len(uuids) == 0 {
+		return raw
+	}
+	var atts []model.Attachment
+	s.DB.Where("uuid IN ?", uuids).Find(&atts)
+	attMap := make(map[string]model.Attachment, len(atts))
+	for _, a := range atts {
+		attMap[a.UUID] = a
+	}
+	ttl := s.ossSignTTL()
+	changed := false
+	for _, it := range items {
+		id, _ := it["uuid"].(string)
+		att, ok := attMap[id]
+		if !ok {
+			continue
+		}
+		if signed, err := s.Storage.SignURL(ctx, att.StoredPath, att.OriginalName, false, ttl); err == nil && signed != "" {
+			it["url"] = signed
+			it["object_key"] = att.StoredPath
+			changed = true
+		}
+		if dlSigned, err := s.Storage.SignURL(ctx, att.StoredPath, att.OriginalName, true, ttl); err == nil && dlSigned != "" {
+			it["download_url"] = dlSigned
+			changed = true
+		}
+	}
+	if !changed {
+		return raw
+	}
+	b, err := json.Marshal(items)
+	if err != nil {
+		return raw
+	}
+	return string(b)
+}
+
 func (s *Server) UploadFile(c *gin.Context) {
 	u := middleware.CurrentUser(c)
 	if s.Storage == nil {
@@ -242,12 +304,25 @@ func (s *Server) UploadFile(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "记录附件失败"})
 		return
 	}
+
+	ttl := s.ossSignTTL()
+	ossURL, signErr := s.Storage.SignURL(c.Request.Context(), att.StoredPath, att.OriginalName, false, ttl)
+	if signErr != nil || ossURL == "" {
+		ossURL = fmt.Sprintf("/api/files/%s", att.UUID)
+	}
+	downloadURL, dlErr := s.Storage.SignURL(c.Request.Context(), att.StoredPath, att.OriginalName, true, ttl)
+	if dlErr != nil || downloadURL == "" {
+		downloadURL = fmt.Sprintf("/api/files/%s?download=1", att.UUID)
+	}
+
 	c.JSON(http.StatusOK, gin.H{
 		"uuid":          att.UUID,
 		"original_name": att.OriginalName,
 		"mime_type":     att.MimeType,
 		"size_bytes":    att.SizeBytes,
-		"url":           fmt.Sprintf("/api/files/%s", att.UUID),
+		"object_key":    att.StoredPath,
+		"url":           ossURL,
+		"download_url":  downloadURL,
 	})
 }
 

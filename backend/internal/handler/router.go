@@ -78,7 +78,7 @@ func (s *Server) Router() *gin.Engine {
 		api.GET("/projects/:id", s.GetProjectDetail)
 		api.PUT("/projects/:id", middleware.RequireRoles(domain.RoleLeader, domain.RoleBoss), s.UpdateProject)
 		api.POST("/projects/:id/quote-adjust", middleware.RequireRoles(domain.RoleLeader, domain.RoleBoss), s.AdjustProjectQuote)
-		api.POST("/projects/:id/payment-accounts", middleware.RequireRoles(domain.RoleLeader, domain.RoleBoss), s.CreateProjectPaymentAccount)
+		api.POST("/projects/:id/payment-accounts", middleware.RequireRoles(domain.RoleSales, domain.RoleLeader, domain.RoleBoss), s.CreateProjectPaymentAccount)
 		api.PUT("/projects/:id/payment-accounts/:accId", middleware.RequireRoles(domain.RoleLeader, domain.RoleBoss), s.UpdateProjectPaymentAccount)
 		api.DELETE("/projects/:id/payment-accounts/:accId", middleware.RequireRoles(domain.RoleLeader, domain.RoleBoss), s.DeleteOrArchiveProjectPaymentAccount)
 		api.POST("/projects/:id/hr-costs", middleware.RequireRoles(domain.RoleHR, domain.RoleBoss), s.AddProjectHrCost)

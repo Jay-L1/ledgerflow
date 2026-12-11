@@ -378,6 +378,16 @@ func (s *Server) GetProjectDetail(c *gin.Context) {
 	var hrCosts []model.ProjectHrCost
 	s.DB.Preload("Operator").Where("project_id = ?", proj.ID).Order("id DESC").Find(&hrCosts)
 
+	ctx := c.Request.Context()
+	proj.AttachmentsJSON = s.hydrateAttachmentJSON(ctx, proj.AttachmentsJSON)
+	for i := range payments {
+		payments[i].ApplyAttachmentsJSON = s.hydrateAttachmentJSON(ctx, payments[i].ApplyAttachmentsJSON)
+		payments[i].VoucherAttachmentsJSON = s.hydrateAttachmentJSON(ctx, payments[i].VoucherAttachmentsJSON)
+	}
+	for i := range receipts {
+		receipts[i].VoucherAttachmentsJSON = s.hydrateAttachmentJSON(ctx, receipts[i].VoucherAttachmentsJSON)
+	}
+
 	c.JSON(http.StatusOK, gin.H{
 		"project":            proj,
 		"financials":         fin,
@@ -569,7 +579,9 @@ func (s *Server) CreateProjectPaymentAccount(c *gin.Context) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "项目不存在"})
 		return
 	}
-	if !middleware.CanManageProject(u, &proj) {
+	canQuickAdd := middleware.CanManageProject(u, &proj) ||
+		(u.HasRole(domain.RoleSales) && middleware.CanAccessProject(s.DB, u, &proj))
+	if !canQuickAdd {
 		c.JSON(http.StatusForbidden, gin.H{"error": "无权维护该项目付款账户"})
 		return
 	}

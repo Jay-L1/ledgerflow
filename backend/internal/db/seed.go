@@ -50,7 +50,10 @@ func migrateLegacyChannels(gdb *gorm.DB) error {
 	if err := mergeOrRename("对公开票", "对公转账"); err != nil {
 		return err
 	}
-	if err := mergeOrRename("对私", "其他对私渠道"); err != nil {
+	if err := mergeOrRename("对私", "其他"); err != nil {
+		return err
+	}
+	if err := mergeOrRename("其他对私渠道", "其他"); err != nil {
 		return err
 	}
 	return nil
@@ -67,7 +70,7 @@ func SeedDefaults(gdb *gorm.DB) error {
 		{Name: "云账户", FeeRate: dec("0.0580"), IsFlexEmployment: true, SortOrder: 2, Status: "active"},
 		{Name: "支付宝", FeeRate: dec("0.0000"), IsFlexEmployment: false, SortOrder: 3, Status: "active"},
 		{Name: "微信", FeeRate: dec("0.0000"), IsFlexEmployment: false, SortOrder: 4, Status: "active"},
-		{Name: "其他对私渠道", FeeRate: dec("0.0000"), IsFlexEmployment: false, SortOrder: 5, Status: "active"},
+		{Name: "其他", FeeRate: dec("0.0000"), IsFlexEmployment: false, SortOrder: 5, Status: "active"},
 	}
 	for _, ch := range channels {
 		var existing model.PaymentChannel

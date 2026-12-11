@@ -41,9 +41,11 @@ func (s *Server) ListReceipts(c *gin.Context) {
 
 	var list []model.ProjectReceipt
 	q.Order("received_at DESC, id DESC").Find(&list)
+	ctx := c.Request.Context()
 	total := domain.Zero
-	for _, r := range list {
-		total = total.Add(r.Amount)
+	for i := range list {
+		list[i].VoucherAttachmentsJSON = s.hydrateAttachmentJSON(ctx, list[i].VoucherAttachmentsJSON)
+		total = total.Add(list[i].Amount)
 	}
 	c.JSON(http.StatusOK, gin.H{"items": list, "total": domain.RoundMoney(total)})
 }

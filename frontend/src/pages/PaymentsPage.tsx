@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ExternalLink, Paperclip, Download, Eye } from 'lucide-react';
+import { Paperclip, Download, Eye } from 'lucide-react';
 import { apiFetch, fmtMoney, fmtPercent, fmtDate, parseJSON } from '../api/client';
 import { useAuth } from '../context/AuthContext';
-import { PaymentRequest, FileItem, DocLink } from '../types';
+import { PaymentRequest, FileItem } from '../types';
 import { Modal, MoneyDisplay, StatusPill, FileUploader, PAYMENT_STATUS_META } from '../components/UI';
 import { DatePicker } from '../components/DatePicker';
 import { SegmentedTabs } from '../components/SegmentedTabs';
@@ -66,7 +66,6 @@ export const PaymentsPage: React.FC = () => {
     const afterCost = cur.status === 'paid' ? paidCost : paidCost + Number(cur.amount);
     const ratio = quote > 0 ? Math.round((afterCost / quote) * 100) : 0;
     const applyFiles = parseJSON<FileItem[]>(cur.apply_attachments_json, []);
-    const docLinks = parseJSON<DocLink[]>(cur.doc_links_json, []);
     const voucherFiles = parseJSON<FileItem[]>(cur.voucher_attachments_json, []);
     const isApplicant = cur.applicant_id === user?.id || hasRole('boss');
 
@@ -167,22 +166,9 @@ export const PaymentsPage: React.FC = () => {
               </div>
             )}
 
-            {(docLinks.length > 0 || applyFiles.length > 0) && (
+            {applyFiles.length > 0 && (
               <div className="col-span-2 space-y-1.5">
-                <dt style={{ color: 'var(--c-text-3)' }}>关联文档与申请附件</dt>
-                {docLinks.map((l, idx) => (
-                  <a
-                    key={idx}
-                    href={l.url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="px-3 py-2 rounded-[10px] flex items-center gap-2 text-xs hover:underline"
-                    style={{ background: 'var(--c-primary-soft)', color: 'var(--c-primary)' }}
-                  >
-                    <ExternalLink size={13} strokeWidth={1.5} />
-                    <span className="truncate">{l.title}</span>
-                  </a>
-                ))}
+                <dt style={{ color: 'var(--c-text-3)' }}>申请附件</dt>
                 {applyFiles.map((f, idx) => (
                   <button
                     key={idx}
@@ -477,7 +463,11 @@ export const PaymentsPage: React.FC = () => {
       </div>
 
       {/* Single Payment Voucher Detail Modal (V2 Rule #7) */}
-      <PaymentVoucherModal payment={voucherInspect} onClose={() => setVoucherInspect(null)} />
+      <PaymentVoucherModal
+        payment={voucherInspect}
+        onClose={() => setVoucherInspect(null)}
+        onUpdated={refresh}
+      />
 
       {/* Reject Modal */}
       <Modal open={rejectModal} title="驳回付款申请" onClose={() => setRejectModal(false)}>

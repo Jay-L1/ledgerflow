@@ -61,6 +61,11 @@ func (s *Server) ListPayments(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "查询付款申请失败"})
 		return
 	}
+	ctx := c.Request.Context()
+	for i := range list {
+		list[i].ApplyAttachmentsJSON = s.hydrateAttachmentJSON(ctx, list[i].ApplyAttachmentsJSON)
+		list[i].VoucherAttachmentsJSON = s.hydrateAttachmentJSON(ctx, list[i].VoucherAttachmentsJSON)
+	}
 
 	// Calculate status counts within user's scope
 	counts := map[string]int64{

@@ -73,6 +73,8 @@ export interface FileItem {
   uuid: string;
   original_name: string;
   url: string;
+  download_url?: string;
+  object_key?: string;
   mime_type?: string;
   size_bytes?: number;
 }
