@@ -1,0 +1,28 @@
+# OS & Editor
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# Environment & Secrets
+.env
+.env.local
+backend/.env
+
+# Databases & Runtime Storage
+*.db
+*.db-journal
+*.db-shm
+*.db-wal
+backend/data/
+backend/storage/uploads/*
+!backend/storage/uploads/.gitkeep
+
+# Build Artifacts
+backend/bin/
+backend/server
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+*.tsbuildinfo
+coverage.out

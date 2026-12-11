@@ -1,0 +1,197 @@
+@import "tailwindcss";
+
+:root {
+  --font-sans: "Plus Jakarta Sans", "Inter", "MiSans", "PingFang SC", "HarmonyOS Sans SC", "Noto Sans SC", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "JetBrains Mono", "SF Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Mist Azure (De-AI Neutral Light Surfaces + Single Brand Accent) */
+  --c-bg: #F5F6F8;
+  --c-surface: #FFFFFF;
+  --c-elevated: #F1F3F6;
+  --c-sidebar: #FAFBFD;
+  --c-hairline: rgba(15, 23, 42, 0.06);
+  --c-hairline-strong: rgba(15, 23, 42, 0.10);
+
+  --c-text: #18202C;
+  --c-text-2: #525E70;
+  --c-text-3: #8A95A5;
+
+  --c-primary: #5B82B8;
+  --c-primary-hover: #4C73A8;
+  --c-primary-soft: rgba(91, 130, 184, 0.10);
+
+  --c-pos: #3F7D63;
+  --c-pos-soft: rgba(63, 125, 99, 0.09);
+  --c-warn: #A8763C;
+  --c-warn-soft: rgba(168, 118, 60, 0.10);
+  --c-neg: #B65A66;
+  --c-neg-soft: rgba(182, 90, 102, 0.09);
+
+  --r-card: 16px;
+  --r-control: 10px;
+  --r-badge: 6px;
+  --r-bar: 4px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: var(--font-sans);
+  background: var(--c-bg);
+  color: var(--c-text);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.num {
+  font-variant-numeric: tabular-nums lining-nums;
+  font-feature-settings: "tnum" 1, "lnum" 1;
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+.surface-card {
+  background: var(--c-surface);
+  border-radius: var(--r-card);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03), 0 0 0 1px var(--c-hairline);
+}
+
+.btn-primary {
+  background: var(--c-primary);
+  color: #FFFFFF;
+  border-radius: var(--r-control);
+  font-size: 13px;
+  font-weight: 500;
+  padding: 8px 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+  border: none;
+  transition: background 140ms ease, opacity 140ms ease;
+}
+.btn-primary:hover:not(:disabled) {
+  background: var(--c-primary-hover);
+}
+.btn-primary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.btn-ghost {
+  background: var(--c-surface);
+  color: var(--c-text-2);
+  border-radius: var(--r-control);
+  box-shadow: 0 0 0 1px var(--c-hairline-strong);
+  font-size: 13px;
+  font-weight: 500;
+  padding: 8px 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+  border: none;
+  transition: background 140ms ease, color 140ms ease;
+}
+.btn-ghost:hover:not(:disabled) {
+  background: var(--c-elevated);
+  color: var(--c-text);
+}
+.btn-ghost:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.btn-danger-ghost {
+  background: var(--c-neg-soft);
+  color: var(--c-neg);
+  border-radius: var(--r-control);
+  font-size: 13px;
+  font-weight: 500;
+  padding: 8px 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+  border: none;
+  transition: opacity 140ms ease;
+}
+.btn-danger-ghost:hover:not(:disabled) {
+  opacity: 0.85;
+}
+
+.field-input {
+  width: 100%;
+  background: var(--c-surface);
+  color: var(--c-text);
+  border-radius: var(--r-control);
+  border: 1px solid var(--c-hairline-strong);
+  padding: 8px 12px;
+  font-size: 13px;
+  outline: none;
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+.field-input:focus {
+  border-color: var(--c-primary);
+  box-shadow: 0 0 0 3px var(--c-primary-soft);
+}
+.field-input::placeholder {
+  color: var(--c-text-3);
+}
+
+.data-table-wrap {
+  overflow-x: auto;
+  max-inline-size: 100%;
+}
+
+.data-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 13px;
+}
+
+.data-table thead th {
+  position: sticky;
+  top: 0;
+  background: var(--c-surface);
+  color: var(--c-text-3);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.03em;
+  text-align: left;
+  padding: 11px 12px;
+  border-bottom: 1px solid var(--c-hairline);
+  white-space: nowrap;
+  z-index: 1;
+}
+
+.data-table tbody td {
+  padding: 12px 12px;
+  border-bottom: 1px solid var(--c-hairline);
+  color: var(--c-text);
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.data-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.data-table tbody tr:hover td {
+  background: #F9FAFC;
+}
+
+button:focus-visible, a:focus-visible, [tabindex="0"]:focus-visible {
+  outline: 2px solid var(--c-primary);
+  outline-offset: 2px;
+}

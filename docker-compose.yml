@@ -1,0 +1,43 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ledgerflow
+      POSTGRES_PASSWORD: ledgerflow_change_me
+      POSTGRES_DB: ledgerflow
+      TZ: Asia/Shanghai
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ledgerflow"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      APP_PORT: "8080"
+      APP_ENV: production
+      JWT_SECRET: ${JWT_SECRET:-replace-with-strong-secret}
+      DB_DRIVER: postgres
+      DB_DSN: host=postgres user=ledgerflow password=ledgerflow_change_me dbname=ledgerflow port=5432 sslmode=disable TimeZone=Asia/Shanghai
+      UPLOAD_DIR: /app/storage/uploads
+      SEED_DEMO_DATA: "false"
+    ports:
+      - "8080:8080"
+    volumes:
+      - uploads:/app/storage/uploads
+
+volumes:
+  pgdata:
+  uploads:

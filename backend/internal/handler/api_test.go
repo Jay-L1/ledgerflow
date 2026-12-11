@@ -1,0 +1,447 @@
+package handler_test
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"mime/multipart"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"testing"
+
+	"github.com/Jay-L1/ledgerflow/backend/internal/config"
+	"github.com/Jay-L1/ledgerflow/backend/internal/db"
+	"github.com/Jay-L1/ledgerflow/backend/internal/handler"
+	"github.com/gin-gonic/gin"
+	"github.com/xuri/excelize/v2"
+)
+
+type testEnv struct {
+	router *gin.Engine
+	srv    *handler.Server
+}
+
+func setupTestEnv(t *testing.T) *testEnv {
+	t.Helper()
+	tmpDir := t.TempDir()
+	cfg := &config.Config{
+		Port:         "0",
+		Env:          "test",
+		JWTSecret:    "test-secret-key",
+		DBDriver:     "sqlite",
+		DBDSN:        tmpDir + "/test.db",
+		UploadDir:    tmpDir + "/uploads",
+		SeedDemoData: true,
+	}
+	_ = os.MkdirAll(cfg.UploadDir, 0o755)
+	gdb, err := db.Open(cfg)
+	if err != nil {
+		t.Fatalf("open test db: %v", err)
+	}
+	if err := db.SeedDemoData(gdb); err != nil {
+		t.Fatalf("seed demo data: %v", err)
+	}
+	srv := handler.NewServer(gdb, cfg)
+	return &testEnv{router: srv.Router(), srv: srv}
+}
+
+func (e *testEnv) login(t *testing.T, username string) []*http.Cookie {
+	t.Helper()
+	body, _ := json.Marshal(map[string]string{"username": username, "password": "123456"})
+	req := httptest.NewRequest(http.MethodPost, "/api/auth/login", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	e.router.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("login %s failed: code=%d body=%s", username, w.Code, w.Body.String())
+	}
+	return w.Result().Cookies()
+}
+
+func (e *testEnv) doJSON(t *testing.T, cookies []*http.Cookie, method, path string, payload any) *httptest.ResponseRecorder {
+	t.Helper()
+	var reader io.Reader
+	if payload != nil {
+		b, _ := json.Marshal(payload)
+		reader = bytes.NewReader(b)
+	}
+	req := httptest.NewRequest(method, path, reader)
+	req.Header.Set("Content-Type", "application/json")
+	for _, ck := range cookies {
+		req.AddCookie(ck)
+	}
+	w := httptest.NewRecorder()
+	e.router.ServeHTTP(w, req)
+	return w
+}
+
+func TestEndToEndBusinessLifecycleAndSnapshotIsolation(t *testing.T) {
+	env := setupTestEnv(t)
+
+	leaderCookies := env.login(t, "leader")   // 暮色 (dept1, leaderRate 15%)
+	salesCookies := env.login(t, "sales")     // 晓晓 (dept1, memberRate 10%)
+	sales3Cookies := env.login(t, "sales3")   // 柚子 (dept2, unrelated to dept1 project)
+	financeCookies := env.login(t, "finance") // 林财务
+	hrCookies := env.login(t, "hr")           // 陈人事
+	bossCookies := env.login(t, "boss")       // 成老师
+
+	// Look up meta options to get channel IDs & sales user ID
+	metaRes := env.doJSON(t, leaderCookies, http.MethodGet, "/api/meta/options", nil)
+	if metaRes.Code != http.StatusOK {
+		t.Fatalf("meta options failed: %d", metaRes.Code)
+	}
+	var meta struct {
+		Channels []struct {
+			ID   uint   `json:"id"`
+			Name string `json:"name"`
+		} `json:"channels"`
+		Users []struct {
+			ID       uint   `json:"id"`
+			Username string `json:"username"`
+		} `json:"users"`
+	}
+	_ = json.Unmarshal(metaRes.Body.Bytes(), &meta)
+
+	var cloudChID, corpChID, salesID, leaderID uint
+	for _, ch := range meta.Channels {
+		if ch.Name == "云账户" {
+			cloudChID = ch.ID
+		}
+		if ch.Name == "对公" {
+			corpChID = ch.ID
+		}
+	}
+	for _, u := range meta.Users {
+		if u.Username == "sales" {
+			salesID = u.ID
+		}
+		if u.Username == "leader" {
+			leaderID = u.ID
+		}
+	}
+
+	// AC-01 & Rule #1: Owner cannot simultaneously be member
+	badCreate := env.doJSON(t, leaderCookies, http.MethodPost, "/api/projects", map[string]any{
+		"name":              "测试双角色拦截",
+		"owner_id":          leaderID,
+		"member_ids":        []uint{leaderID},
+		"new_customer_name": "测试客户A",
+		"project_date":      "2026-12-01",
+		"initial_quote":     "40000.00",
+	})
+	if badCreate.Code != http.StatusBadRequest {
+		t.Fatalf("expected owner-as-member to be rejected, got %d", badCreate.Code)
+	}
+
+	// Create valid AC-04 project (initial quote 35000, then adjust to 40000)
+	createRes := env.doJSON(t, leaderCookies, http.MethodPost, "/api/projects", map[string]any{
+		"name":              "AC04 标准验收项目",
+		"owner_id":          leaderID,
+		"member_ids":        []uint{salesID},
+		"new_customer_name": "验收大客户",
+		"project_date":      "2026-12-01",
+		"initial_quote":     "35000.00",
+		"payment_accounts": []map[string]any{
+			{"supplier_name": "云账户达人", "channel_id": cloudChID, "account_info": "云账户批次"},
+			{"supplier_name": "对公供应商", "channel_id": corpChID, "account_info": "对公银行账号"},
+		},
+	})
+	if createRes.Code != http.StatusCreated {
+		t.Fatalf("create project failed: %d %s", createRes.Code, createRes.Body.String())
+	}
+	var created struct {
+		Project struct {
+			ID          uint   `json:"id"`
+			ProjectCode string `json:"project_code"`
+		} `json:"project"`
+	}
+	_ = json.Unmarshal(createRes.Body.Bytes(), &created)
+	projID := created.Project.ID
+	if len(created.Project.ProjectCode) != 16 {
+		t.Fatalf("expected 16-char auto project code, got %q", created.Project.ProjectCode)
+	}
+
+	// RBAC check: unrelated sales3 must be forbidden from viewing projID
+	forbidRes := env.doJSON(t, sales3Cookies, http.MethodGet, fmt.Sprintf("/api/projects/%d", projID), nil)
+	if forbidRes.Code != http.StatusForbidden {
+		t.Fatalf("expected sales3 to get 403 on unrelated project, got %d", forbidRes.Code)
+	}
+
+	// AC-02: Quote adjustment requires reason & logs history
+	adjRes := env.doJSON(t, leaderCookies, http.MethodPost, fmt.Sprintf("/api/projects/%d/quote-adjust", projID), map[string]any{
+		"new_quote": "40000.00",
+		"reason":    "客户追加二期分发预算 +5000",
+	})
+	if adjRes.Code != http.StatusOK {
+		t.Fatalf("quote adjust failed: %d %s", adjRes.Code, adjRes.Body.String())
+	}
+
+	// Load detail to get payment account IDs
+	detailRes := env.doJSON(t, leaderCookies, http.MethodGet, fmt.Sprintf("/api/projects/%d", projID), nil)
+	var detail struct {
+		PaymentAccounts []struct {
+			ID        uint `json:"id"`
+			ChannelID uint `json:"channel_id"`
+		} `json:"payment_accounts"`
+	}
+	_ = json.Unmarshal(detailRes.Body.Bytes(), &detail)
+	var cloudAccID, corpAccID uint
+	for _, a := range detail.PaymentAccounts {
+		if a.ChannelID == cloudChID {
+			cloudAccID = a.ID
+		}
+		if a.ChannelID == corpChID {
+			corpAccID = a.ID
+		}
+	}
+
+	// AC-03: Sales creates payment 1 (cloud 10000), submits, withdraws, resubmits, Finance rejects, Sales resubmits, Finance approves, tries completing project (must BLOCK!), then marks paid!
+	p1Res := env.doJSON(t, salesCookies, http.MethodPost, "/api/payments", map[string]any{
+		"project_id":         projID,
+		"payment_account_id": cloudAccID,
+		"purpose":            "云账户达人结算",
+		"amount":             "10000.00",
+		"submit_immediately": true,
+	})
+	if p1Res.Code != http.StatusCreated {
+		t.Fatalf("create payment 1 failed: %d %s", p1Res.Code, p1Res.Body.String())
+	}
+	var p1 struct {
+		Payment struct {
+			ID uint `json:"id"`
+		} `json:"payment"`
+	}
+	_ = json.Unmarshal(p1Res.Body.Bytes(), &p1)
+	p1ID := p1.Payment.ID
+
+	// Withdraw -> resubmit -> reject -> resubmit -> approve
+	if w := env.doJSON(t, salesCookies, http.MethodPost, fmt.Sprintf("/api/payments/%d/withdraw", p1ID), nil); w.Code != http.StatusOK {
+		t.Fatalf("withdraw failed: %d %s", w.Code, w.Body.String())
+	}
+	if w := env.doJSON(t, salesCookies, http.MethodPost, fmt.Sprintf("/api/payments/%d/submit", p1ID), nil); w.Code != http.StatusOK {
+		t.Fatalf("resubmit failed: %d %s", w.Code, w.Body.String())
+	}
+	if w := env.doJSON(t, financeCookies, http.MethodPost, fmt.Sprintf("/api/payments/%d/reject", p1ID), map[string]any{"reason": "缺少结款明细表"}); w.Code != http.StatusOK {
+		t.Fatalf("reject failed: %d %s", w.Code, w.Body.String())
+	}
+	if w := env.doJSON(t, salesCookies, http.MethodPost, fmt.Sprintf("/api/payments/%d/submit", p1ID), nil); w.Code != http.StatusOK {
+		t.Fatalf("resubmit after reject failed: %d %s", w.Code, w.Body.String())
+	}
+	if w := env.doJSON(t, financeCookies, http.MethodPost, fmt.Sprintf("/api/payments/%d/approve", p1ID), nil); w.Code != http.StatusOK {
+		t.Fatalf("approve failed: %d %s", w.Code, w.Body.String())
+	}
+
+	// Rule #2: HR attempting to complete while payment 1 is still pending_payment MUST be blocked!
+	blockComp := env.doJSON(t, hrCookies, http.MethodPost, fmt.Sprintf("/api/projects/%d/complete", projID), map[string]any{
+		"unpaid_complete_reason": "测试强行完结",
+	})
+	if blockComp.Code != http.StatusBadRequest {
+		t.Fatalf("expected completion to be blocked by pending payment, got %d", blockComp.Code)
+	}
+
+	// Mark payment 1 paid (must fail without voucher, succeed with voucher)
+	noVoucher := env.doJSON(t, financeCookies, http.MethodPost, fmt.Sprintf("/api/payments/%d/mark-paid", p1ID), map[string]any{
+		"paid_date":                "2026-12-05",
+		"voucher_attachments_json": "[]",
+	})
+	if noVoucher.Code != http.StatusBadRequest {
+		t.Fatalf("expected mark-paid without voucher to fail, got %d", noVoucher.Code)
+	}
+	paid1 := env.doJSON(t, financeCookies, http.MethodPost, fmt.Sprintf("/api/payments/%d/mark-paid", p1ID), map[string]any{
+		"paid_date":                "2026-12-05",
+		"voucher_attachments_json": `[{"uuid":"v1","original_name":"回单1.png","url":"/api/files/v1"}]`,
+	})
+	if paid1.Code != http.StatusOK {
+		t.Fatalf("mark-paid 1 failed: %d %s", paid1.Code, paid1.Body.String())
+	}
+
+	// Payment 2: Corp 10000 -> approve -> paid
+	p2Res := env.doJSON(t, leaderCookies, http.MethodPost, "/api/payments", map[string]any{
+		"project_id":         projID,
+		"payment_account_id": corpAccID,
+		"purpose":            "对公渠道结算",
+		"amount":             "10000.00",
+		"submit_immediately": true,
+	})
+	var p2 struct {
+		Payment struct {
+			ID uint `json:"id"`
+		} `json:"payment"`
+	}
+	_ = json.Unmarshal(p2Res.Body.Bytes(), &p2)
+	env.doJSON(t, financeCookies, http.MethodPost, fmt.Sprintf("/api/payments/%d/approve", p2.Payment.ID), nil)
+	env.doJSON(t, financeCookies, http.MethodPost, fmt.Sprintf("/api/payments/%d/mark-paid", p2.Payment.ID), map[string]any{
+		"paid_date":                "2026-12-06",
+		"voucher_attachments_json": `[{"uuid":"v2","original_name":"回单2.png","url":"/api/files/v2"}]`,
+	})
+
+	// Add HR cost 1000.00
+	if w := env.doJSON(t, hrCookies, http.MethodPost, fmt.Sprintf("/api/projects/%d/hr-costs", projID), map[string]any{
+		"member_name": "项目整体人员成本",
+		"amount":      "1000.00",
+		"is_lump_sum": true,
+	}); w.Code != http.StatusCreated {
+		t.Fatalf("add hr cost failed: %d %s", w.Code, w.Body.String())
+	}
+
+	// Verify AC-04 numbers AND sales field sanitization (sales must NOT see leader commission!)
+	salesDetail := env.doJSON(t, salesCookies, http.MethodGet, fmt.Sprintf("/api/projects/%d", projID), nil)
+	var sd struct {
+		Financials struct {
+			GrossProfit           string `json:"gross_profit"`
+			NetProfit             string `json:"net_profit"`
+			MemberCommissionTotal string `json:"member_commission_total"`
+			LeaderCommission      string `json:"leader_commission"`
+		} `json:"financials"`
+	}
+	_ = json.Unmarshal(salesDetail.Body.Bytes(), &sd)
+	if sd.Financials.GrossProfit != "19420" && sd.Financials.GrossProfit != "19420.00" {
+		t.Fatalf("AC-04 gross profit mismatch: %s", sd.Financials.GrossProfit)
+	}
+	if sd.Financials.NetProfit != "14078" && sd.Financials.NetProfit != "14078.00" {
+		t.Fatalf("AC-04 net profit mismatch: %s", sd.Financials.NetProfit)
+	}
+	if sd.Financials.LeaderCommission != "0" {
+		t.Fatalf("expected sales-only user to have sanitized leader_commission=0, got %s", sd.Financials.LeaderCommission)
+	}
+
+	// Complete project without receipt -> must require unpaid_complete_reason
+	unpaidFail := env.doJSON(t, hrCookies, http.MethodPost, fmt.Sprintf("/api/projects/%d/complete", projID), map[string]any{})
+	if unpaidFail.Code != http.StatusBadRequest {
+		t.Fatalf("expected completion without full receipt & reason to fail, got %d", unpaidFail.Code)
+	}
+
+	// Complete with unpaid_complete_reason & completed_at = 2026-12-08
+	compOK := env.doJSON(t, hrCookies, http.MethodPost, fmt.Sprintf("/api/projects/%d/complete", projID), map[string]any{
+		"unpaid_complete_reason": "大客户账期60天，老板特批先完结",
+		"completed_at":           "2026-12-08",
+	})
+	if compOK.Code != http.StatusOK {
+		t.Fatalf("complete project failed: %d %s", compOK.Code, compOK.Body.String())
+	}
+
+	// Rule #3: Late tail receipt after completion must succeed without changing locked snapshot
+	lateReceipt := env.doJSON(t, financeCookies, http.MethodPost, "/api/receipts", map[string]any{
+		"project_id":     projID,
+		"amount":         "40000.00",
+		"received_at":    "2026-12-10",
+		"receipt_method": "对公转账",
+	})
+	if lateReceipt.Code != http.StatusCreated {
+		t.Fatalf("late receipt after completion failed: %d %s", lateReceipt.Code, lateReceipt.Body.String())
+	}
+
+	// AC-06: Change sales commission rate from 10% -> 20% AFTER completion; completed project snapshot must remain 1942.00!
+	env.doJSON(t, bossCookies, http.MethodPut, fmt.Sprintf("/api/settings/users/%d", salesID), map[string]any{
+		"member_commission_rate": "0.2000",
+	})
+
+	afterRateChange := env.doJSON(t, bossCookies, http.MethodGet, fmt.Sprintf("/api/projects/%d", projID), nil)
+	var ad struct {
+		IsSnapshotLocked bool `json:"is_snapshot_locked"`
+		Financials       struct {
+			MemberCommissionTotal string `json:"member_commission_total"`
+			LeaderCommission      string `json:"leader_commission"`
+			ReceiptStatus         string `json:"receipt_status"`
+		} `json:"financials"`
+	}
+	_ = json.Unmarshal(afterRateChange.Body.Bytes(), &ad)
+	if !ad.IsSnapshotLocked {
+		t.Fatalf("expected completed project to be snapshot locked")
+	}
+	if ad.Financials.MemberCommissionTotal != "1942" && ad.Financials.MemberCommissionTotal != "1942.00" {
+		t.Fatalf("AC-06 snapshot broken! expected 1942, got %s", ad.Financials.MemberCommissionTotal)
+	}
+	if ad.Financials.LeaderCommission != "2111.7" && ad.Financials.LeaderCommission != "2111.70" {
+		t.Fatalf("AC-06 leader commission mismatch! expected 2111.7, got %s", ad.Financials.LeaderCommission)
+	}
+	if ad.Financials.ReceiptStatus != "full" {
+		t.Fatalf("expected late receipt to update receipt_status=full, got %s", ad.Financials.ReceiptStatus)
+	}
+
+	// AC-07: Generate 2026-12 monthly member batch and 2026-Q4 quarterly leader batch
+	mBatchRes := env.doJSON(t, hrCookies, http.MethodPost, "/api/commissions/batches/generate", map[string]any{
+		"batch_type": "member_monthly",
+		"period_key": "2026-12",
+	})
+	if mBatchRes.Code != http.StatusOK {
+		t.Fatalf("generate monthly batch failed: %d %s", mBatchRes.Code, mBatchRes.Body.String())
+	}
+	var mBatch struct {
+		Batch struct {
+			ID          uint   `json:"id"`
+			TotalAmount string `json:"total_amount"`
+		} `json:"batch"`
+	}
+	_ = json.Unmarshal(mBatchRes.Body.Bytes(), &mBatch)
+	if mBatch.Batch.TotalAmount != "1942" && mBatch.Batch.TotalAmount != "1942.00" {
+		t.Fatalf("expected monthly batch total 1942, got %s", mBatch.Batch.TotalAmount)
+	}
+
+	// Mark batch paid -> subsequent ReopenProject MUST be blocked!
+	payBatch := env.doJSON(t, hrCookies, http.MethodPost, fmt.Sprintf("/api/commissions/batches/%d/pay-all", mBatch.Batch.ID), map[string]any{
+		"payout_date":   "2027-01-10",
+		"payout_remark": "1月10日发放",
+	})
+	if payBatch.Code != http.StatusOK {
+		t.Fatalf("pay batch failed: %d %s", payBatch.Code, payBatch.Body.String())
+	}
+
+	reopenBlocked := env.doJSON(t, bossCookies, http.MethodPost, fmt.Sprintf("/api/projects/%d/reopen", projID), map[string]any{
+		"reason": "尝试重开已发提成项目",
+	})
+	if reopenBlocked.Code != http.StatusBadRequest {
+		t.Fatalf("expected reopen of paid-commission project to be blocked, got %d", reopenBlocked.Code)
+	}
+
+	// AC-08: Excel Export & Dry-Run Import
+	expRes := env.doJSON(t, financeCookies, http.MethodGet, "/api/excel/export/projects", nil)
+	if expRes.Code != http.StatusOK {
+		t.Fatalf("excel export projects failed: %d", expRes.Code)
+	}
+	if _, err := excelize.OpenReader(bytes.NewReader(expRes.Body.Bytes())); err != nil {
+		t.Fatalf("exported excel is not readable: %v", err)
+	}
+
+	// Dry-run import test with mixed channel error detection
+	f := excelize.NewFile()
+	_ = f.SetSheetName(f.GetSheetName(0), "项目主台账")
+	_ = f.SetSheetRow("项目主台账", "A1", &[]any{"项目编号", "项目名称", "项目对接人", "客户名称", "项目状态", "最终报价", "成本", "毛利", "毛利率", "立项日期"})
+	_ = f.SetSheetRow("项目主台账", "A2", &[]any{"old001", "历史导入测试项目", "暮色", "历史客户", "执行中", "12000", "0", "0", "0", "2026-08-01"})
+	_, _ = f.NewSheet("付款明细台账")
+	_ = f.SetSheetRow("付款明细台账", "A1", &[]any{"序号", "付款日期", "关联项目编号", "付款金额", "供应商", "项目名称", "付款方式", "经办人"})
+	_ = f.SetSheetRow("付款明细台账", "A2", &[]any{"1", "2026-08-05", "old001", "3000", "博主", "历史导入测试项目", "云账户+对私", "晓晓"})
+	var xlsxBuf bytes.Buffer
+	_ = f.Write(&xlsxBuf)
+
+	var body bytes.Buffer
+	mw := multipart.NewWriter(&body)
+	part, _ := mw.CreateFormFile("file", "legacy.xlsx")
+	_, _ = part.Write(xlsxBuf.Bytes())
+	_ = mw.WriteField("commit", "false")
+	_ = mw.Close()
+
+	impReq := httptest.NewRequest(http.MethodPost, "/api/excel/import", &body)
+	impReq.Header.Set("Content-Type", mw.FormDataContentType())
+	for _, ck := range financeCookies {
+		impReq.AddCookie(ck)
+	}
+	impW := httptest.NewRecorder()
+	env.router.ServeHTTP(impW, impReq)
+	if impW.Code != http.StatusOK {
+		t.Fatalf("excel dry-run import failed: %d %s", impW.Code, impW.Body.String())
+	}
+	var impOut struct {
+		ProjectRowsValid int `json:"project_rows_valid"`
+		PaymentRowsValid int `json:"payment_rows_valid"`
+		Issues           []struct {
+			Level string `json:"level"`
+		} `json:"issues"`
+	}
+	_ = json.Unmarshal(impW.Body.Bytes(), &impOut)
+	if impOut.ProjectRowsValid != 1 || impOut.PaymentRowsValid != 0 || len(impOut.Issues) == 0 {
+		t.Fatalf("expected dry-run to validate 1 project and reject mixed-channel payment, got %+v", impOut)
+	}
+}

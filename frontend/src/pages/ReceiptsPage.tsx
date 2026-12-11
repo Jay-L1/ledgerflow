@@ -1,0 +1,229 @@
+import React, { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Plus, Download } from 'lucide-react';
+import { apiFetch, fmtMoney, fmtDate, parseJSON } from '../api/client';
+import { useAuth } from '../context/AuthContext';
+import { ProjectReceipt, FileItem, Project } from '../types';
+import { Modal, FileUploader } from '../components/UI';
+
+export const ReceiptsPage: React.FC = () => {
+  const { hasRole } = useAuth();
+  const navigate = useNavigate();
+  const qc = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [files, setFiles] = useState<FileItem[]>([]);
+  const [err, setErr] = useState('');
+  const [form, setForm] = useState({
+    project_id: 0,
+    amount: '',
+    received_at: new Date().toISOString().slice(0, 10),
+    receipt_method: '对公转账',
+    invoice_status: 'unbilled',
+    invoice_no: '',
+    remark: '',
+  });
+
+  const { data, isLoading } = useQuery({
+    queryKey: ['receipts'],
+    queryFn: () => apiFetch<{ items: ProjectReceipt[]; total: string }>('/api/receipts'),
+  });
+
+  const { data: projData } = useQuery({
+    queryKey: ['projects', 'for-receipts'],
+    queryFn: () => apiFetch<{ items: Project[] }>('/api/projects'),
+    enabled: hasRole('finance', 'boss'),
+  });
+
+  const { data: meta } = useQuery({
+    queryKey: ['meta', 'options'],
+    queryFn: () => apiFetch<any>('/api/meta/options'),
+  });
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErr('');
+    try {
+      await apiFetch('/api/receipts', {
+        method: 'POST',
+        body: JSON.stringify({
+          ...form,
+          project_id: Number(form.project_id),
+          voucher_attachments_json: JSON.stringify(files),
+        }),
+      });
+      await qc.invalidateQueries({ queryKey: ['receipts'] });
+      await qc.invalidateQueries({ queryKey: ['projects'] });
+      await qc.invalidateQueries({ queryKey: ['dashboard'] });
+      setOpen(false);
+    } catch (ex: any) {
+      setErr(ex?.message || '登记回款失败');
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="text-xl font-semibold tracking-tight" style={{ color: 'var(--c-text)' }}>
+            回款记录
+          </h1>
+        </div>
+        <div className="flex items-center gap-2">
+          <a href="/api/excel/export/receipts" className="btn-ghost">
+            <Download size={15} strokeWidth={1.5} />
+            <span>导出 Excel</span>
+          </a>
+          {hasRole('finance', 'boss') && (
+            <button
+              type="button"
+              onClick={() => {
+                setErr('');
+                setFiles([]);
+                setForm((f) => ({ ...f, project_id: projData?.items?.[0]?.id || 0, amount: '', invoice_no: '', remark: '' }));
+                setOpen(true);
+              }}
+              className="btn-primary"
+            >
+              <Plus size={15} strokeWidth={1.75} />
+              <span>新增回款</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="surface-card overflow-hidden">
+        <div className="px-5 py-3 flex items-center justify-between border-b text-xs num" style={{ borderColor: 'var(--c-hairline)', color: 'var(--c-text-3)' }}>
+          <span>共 {(data?.items || []).length} 笔回款记录</span>
+          <span>
+            合计回款 <strong style={{ color: 'var(--c-pos)' }}>{fmtMoney(data?.total)}</strong>
+          </span>
+        </div>
+
+        <div className="data-table-wrap" tabIndex={0} role="region" aria-label="回款流水表">
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th scope="col">收款日期</th>
+                <th scope="col">关联项目</th>
+                <th scope="col">客户</th>
+                <th scope="col" style={{ textAlign: 'right' }}>回款金额</th>
+                <th scope="col">收款方式</th>
+                <th scope="col">开票留档</th>
+                <th scope="col">回款凭证</th>
+                <th scope="col">经办财务</th>
+              </tr>
+            </thead>
+            <tbody>
+              {isLoading ? (
+                <tr><td colSpan={8} className="text-center py-10 text-xs" style={{ color: 'var(--c-text-3)' }}>加载中...</td></tr>
+              ) : (data?.items || []).length === 0 ? (
+                <tr><td colSpan={8} className="text-center py-10 text-xs" style={{ color: 'var(--c-text-3)' }}>暂无回款记录</td></tr>
+              ) : (
+                (data?.items || []).map((r) => {
+                  const vFiles = parseJSON<FileItem[]>(r.voucher_attachments_json, []);
+                  return (
+                    <tr key={r.id}>
+                      <td className="num">{fmtDate(r.received_at)}</td>
+                      <td>
+                        <button
+                          type="button"
+                          onClick={() => navigate(`/projects/${r.project_id}`)}
+                          className="font-medium hover:underline text-left cursor-pointer"
+                        >
+                          {r.project?.name || `项目 #${r.project_id}`}
+                        </button>
+                        <div className="text-[11px] mono" style={{ color: 'var(--c-text-3)' }}>{r.project?.project_code}</div>
+                      </td>
+                      <td>{r.project?.customer?.name || '—'}</td>
+                      <td className="num font-medium" style={{ textAlign: 'right', color: 'var(--c-pos)' }}>
+                        {fmtMoney(r.amount)}
+                      </td>
+                      <td>{r.receipt_method}</td>
+                      <td>
+                        {r.invoice_status === 'special_vat'
+                          ? `专票 ${r.invoice_no || ''}`
+                          : r.invoice_status === 'normal_vat'
+                          ? `普票 ${r.invoice_no || ''}`
+                          : '未开票'}
+                      </td>
+                      <td>
+                        {vFiles.length === 0
+                          ? '—'
+                          : vFiles.map((f, i) => (
+                              <a key={i} href={f.url} target="_blank" rel="noreferrer" className="text-xs underline mr-2" style={{ color: 'var(--c-primary)' }}>
+                                {f.original_name}
+                              </a>
+                            ))}
+                      </td>
+                      <td style={{ color: 'var(--c-text-2)' }}>{r.operator?.real_name || '—'}</td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <Modal open={open} title="新增项目回款记录" onClose={() => setOpen(false)}>
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div>
+            <label className="block text-xs mb-1.5" style={{ color: 'var(--c-text-2)' }}>选择项目 *</label>
+            <select required className="field-input" value={form.project_id} onChange={(e) => setForm({ ...form, project_id: Number(e.target.value) })}>
+              <option value={0}>请选择项目</option>
+              {(projData?.items || []).map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}（{p.project_code} · 报价 {fmtMoney(p.current_quote)}）
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs mb-1.5" style={{ color: 'var(--c-text-2)' }}>回款金额（元）*</label>
+              <input required type="number" step="0.01" min="0.01" className="field-input num" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} />
+            </div>
+            <div>
+              <label className="block text-xs mb-1.5" style={{ color: 'var(--c-text-2)' }}>收款日期 *</label>
+              <input required type="date" className="field-input num" value={form.received_at} onChange={(e) => setForm({ ...form, received_at: e.target.value })} />
+            </div>
+            <div>
+              <label className="block text-xs mb-1.5" style={{ color: 'var(--c-text-2)' }}>收款方式 *</label>
+              <select className="field-input" value={form.receipt_method} onChange={(e) => setForm({ ...form, receipt_method: e.target.value })}>
+                {(meta?.receipt_methods || []).map((m: any) => (
+                  <option key={m.id} value={m.name}>{m.name}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs mb-1.5" style={{ color: 'var(--c-text-2)' }}>开票状态</label>
+              <select className="field-input" value={form.invoice_status} onChange={(e) => setForm({ ...form, invoice_status: e.target.value })}>
+                <option value="unbilled">未开票</option>
+                <option value="special_vat">已开专票</option>
+                <option value="normal_vat">已开普票</option>
+              </select>
+            </div>
+          </div>
+          <div>
+            <label className="block text-xs mb-1.5" style={{ color: 'var(--c-text-2)' }}>发票号码（选填）</label>
+            <input className="field-input" value={form.invoice_no} onChange={(e) => setForm({ ...form, invoice_no: e.target.value })} />
+          </div>
+          <div>
+            <label className="block text-xs mb-1.5" style={{ color: 'var(--c-text-2)' }}>回款凭证</label>
+            <FileUploader files={files} onChange={setFiles} label="上传回款凭证" />
+          </div>
+          <div>
+            <label className="block text-xs mb-1.5" style={{ color: 'var(--c-text-2)' }}>备注</label>
+            <input className="field-input" value={form.remark} onChange={(e) => setForm({ ...form, remark: e.target.value })} />
+          </div>
+          {err && <div className="text-xs" style={{ color: 'var(--c-neg)' }}>{err}</div>}
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={() => setOpen(false)} className="btn-ghost">取消</button>
+            <button type="submit" className="btn-primary">保存回款</button>
+          </div>
+        </form>
+      </Modal>
+    </div>
+  );
+};
